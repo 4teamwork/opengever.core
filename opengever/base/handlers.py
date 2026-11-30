@@ -122,6 +122,9 @@ def object_moved_or_added(context, event):
         Favorite.query.update_is_leafnode(event.oldParent)
         Favorite.query.update_is_leafnode(event.newParent)
 
+    if ITaskTemplateFolderSchema.providedBy(context):
+        to_reindex.append('is_subtasktemplatefolder')
+
     if context.portal_type in TYPES_WITH_CONTAINING_SUBDOSSIER_INDEX:
         to_reindex.append('containing_subdossier')
 
