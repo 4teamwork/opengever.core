@@ -26,12 +26,15 @@ from Products.CMFEditions.utilities import dereference
 from six.moves import range
 from sqlalchemy import and_
 from sqlalchemy import bindparam
+from sqlalchemy import or_
 from sqlalchemy.sql.expression import false
 from zope.schema import getFields
+import json
 import logging
 import os.path
 
 
+SYSTEM_COLUMNS = ('_modified_at', '_deleted', '_imported_at', '_objaddress')
 BLOB_VERSION_KEY = 'CloneNamedFileBlobs/opengever.document.document.IDocumentSchema.file'
 CACHE = {}
 SQL_CHUNK_SIZE = 5000
@@ -59,6 +62,34 @@ def chunks(lst, n):
 def rename_dict_key(dict_, old_key, new_key):
     dict_[new_key] = dict_.pop(old_key)
     return dict_
+
+
+def owner_scope(table, uid, parent_uid=None):
+    """Rows of `table` belonging to the object `uid`."""
+    return table.c.objexternalkey == uid
+
+
+def journal_scope(table, uid, parent_uid=None):
+    """Journal rows exported by the object `uid`.
+
+    These are its own entries (`historyobject` is empty or the parent) and
+    the entries it adds to its parent (`historyobject` is the object). Entries
+    other objects add to this one are not included. If the parent is unknown
+    (deleted objects), every row referencing the object is included.
+    """
+    if parent_uid is None:
+        return or_(table.c.objexternalkey == uid, table.c.historyobject == uid)
+    return or_(
+        and_(table.c.objexternalkey == uid,
+             or_(table.c.historyobject == None,  # noqa
+                 table.c.historyobject == parent_uid)),
+        and_(table.c.historyobject == uid,
+             table.c.objexternalkey == parent_uid))
+
+
+def row_signature(row, columns):
+    return json.dumps(
+        [row.get(column) for column in columns], default=unicode)
 
 
 class CatalogItemSerializer(object):
@@ -192,6 +223,9 @@ class CatalogSyncer(object):
     # Second column identifying a row, for serializers with `has_many`.
     sql_secondary_key = None
     additional_tables = []
+    # Additional tables which are updated and flagged as deleted, mapped to a
+    # function returning the condition selecting the rows of an object.
+    additional_scopes = {}
 
     def __init__(self, query=None):
         self.base_query = query or {}
@@ -294,6 +328,7 @@ class CatalogSyncer(object):
         counter = 0
 
         updates = []
+        additional = {}
         modified_len = len(modified)
         logger.info('Modifying %s %s...', modified_len, self.table)
         for key in modified:
@@ -308,6 +343,11 @@ class CatalogSyncer(object):
                 if self.sql_secondary_key:
                     row['b_secondary_key'] = row[self.sql_secondary_key]
                 updates.append(row)
+            for tablename in self.additional_scopes:
+                getter = getattr(serializer, '{}_data'.format(tablename))
+                parent_uid = serializer.parent.UID() if serializer.parent else None
+                additional.setdefault(tablename, []).append(
+                    (key, parent_uid, getter()))
             counter += 1
             if counter % 100 == 0:
                 logger.info(
@@ -327,6 +367,36 @@ class CatalogSyncer(object):
                         getattr(table.c, self.sql_secondary_key) == bindparam('b_secondary_key'))
                 conn.execute(table.update().where(condition), updates)
         logger.info('Updated %s: %s', self.table, len(modified))
+
+        for tablename, entries in additional.items():
+            self.update_additional(tablename, entries)
+
+    def update_additional(self, tablename, entries):
+        """Replace the rows of the modified objects, if they changed."""
+        table = metadata.tables[tablename]
+        scope = self.additional_scopes[tablename]
+        columns = sorted(
+            c.name for c in table.columns if c.name not in SYSTEM_COLUMNS)
+        now = datetime.now()
+        changed = 0
+        with engine.connect() as conn:
+            with conn.begin():
+                for key, parent_uid, rows in entries:
+                    condition = and_(
+                        scope(table, key, parent_uid), table.c._deleted == false())
+                    existing = [
+                        row_signature(dict(row.items()), columns)
+                        for row in conn.execute(table.select().where(condition))]
+                    new = [row_signature(row, columns) for row in rows]
+                    if sorted(existing) == sorted(new):
+                        continue
+                    changed += 1
+                    conn.execute(table.delete().where(condition))
+                    if rows:
+                        conn.execute(
+                            table.insert(),
+                            [dict(row, _modified_at=now) for row in rows])
+        logger.info('Updated %s: %s', tablename, changed)
 
     def delete_objects(self, deleted):
         total_time = timer()
@@ -352,6 +422,16 @@ class CatalogSyncer(object):
                 conn.execute(table.update().where(
                     getattr(table.c, self.sql_key) == bindparam('b_key')), deletes)
         logger.info('Deleted %s: %s', self.table, len(deleted))
+
+        if deleted:
+            for tablename, scope in self.additional_scopes.items():
+                table = metadata.tables[tablename]
+                with engine.connect() as conn:
+                    for chunk in chunks(list(deleted), 500):
+                        conn.execute(table.update().where(or_(*[
+                            scope(table, key) for key in chunk])).values(
+                                _deleted=True))
+                logger.info('Deleted %s of %s', tablename, self.table)
 
 
 class FileplanEntrySerializer(CatalogItemSerializer):
@@ -488,6 +568,10 @@ class DossierSyncer(CatalogSyncer):
 
     table = 'dossiers'
     additional_tables = ['journal_entries', 'remarks']
+    additional_scopes = {
+        'journal_entries': journal_scope,
+        'remarks': owner_scope,
+    }
     query = {
         'portal_type': [
             'opengever.dossier.businesscasedossier',
@@ -688,6 +772,7 @@ class DocumentSyncer(CatalogSyncer):
 
     table = 'documents'
     additional_tables = ['document_versions', 'journal_entries']
+    additional_scopes = {'journal_entries': journal_scope}
     query = {
         'portal_type': ['opengever.document.document', 'ftw.mail.mail'],
         'trashed': False,

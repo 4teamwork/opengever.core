@@ -12,7 +12,6 @@ from opengever.exportng.tests.base import SYSTEM_COLUMNS
 from opengever.exportng.tests.layer import EXPORTNG_DB_INTEGRATION_TESTING
 from opengever.journal.manager import JournalManager
 from opengever.testing import IntegrationTestCase
-from unittest import skip
 import pytz
 
 
@@ -20,13 +19,6 @@ CREATED = datetime(2026, 5, 19, 10, 0, tzinfo=pytz.utc)
 REPOFOLDER_UID = u'createrepositorytree000000000003'
 USER = u'robert.ziegler@gever.local'
 RESOLVED_TITLE = u'Dossier state changed to dossier-state-resolved'
-
-NOT_UPDATED = (
-    u'The syncer does not update the additional tables of modified objects '
-    u'yet.')
-NOT_DELETED = (
-    u'The syncer does not flag the additional table rows of deleted objects '
-    u'yet.')
 
 
 class JournalExportTestCase(IntegrationTestCase):
@@ -201,7 +193,6 @@ class TestDossierJournalExport(JournalExportTestCase):
         self.assertEqual(journal, self.journal(self.uid))
         self.assertEqual(remarks, self.remarks(self.uid))
 
-    @skip(NOT_UPDATED)
     def test_update_exports_new_journal_entries_once(self):
         self.sync_dossiers(SYNC_1)
 
@@ -218,7 +209,6 @@ class TestDossierJournalExport(JournalExportTestCase):
         self.sync_dossiers(SYNC_3)
         self.assertEqual(expected, self.sorted(self.journal(self.uid)))
 
-    @skip(NOT_UPDATED)
     def test_update_exports_new_remarks_once(self):
         self.add_remark(self.target, u'First', time=DateTime('2026/05/20 09:00:00 GMT+0'))
         self.sync_dossiers(SYNC_1)
@@ -236,7 +226,6 @@ class TestDossierJournalExport(JournalExportTestCase):
         self.sync_dossiers(SYNC_3)
         self.assertEqual(expected, self.remarks(self.uid))
 
-    @skip(NOT_UPDATED)
     def test_update_exports_changed_remarks(self):
         self.add_remark(self.target, u'Before', time=DateTime('2026/05/20 09:00:00 GMT+0'))
         self.sync_dossiers(SYNC_1)
@@ -254,7 +243,6 @@ class TestDossierJournalExport(JournalExportTestCase):
                 time=datetime(2026, 5, 20, 9))],
             self.remarks(self.uid))
 
-    @skip(NOT_UPDATED)
     def test_update_removes_deleted_remarks(self):
         self.add_remark(self.target, u'Gone')
         self.add_remark(self.target, u'Kept', time=DateTime('2026/05/21 09:00:00 GMT+0'))
@@ -284,7 +272,6 @@ class TestDossierJournalExport(JournalExportTestCase):
         self.assertEqual(
             before, (self.journal(other.UID()), self.remarks(other.UID())))
 
-    @skip(NOT_UPDATED)
     def test_update_keeps_journal_entries_exported_by_document_syncer(self):
         document = self.create_document(self.target)
         self.sync_all(SYNC_1)
@@ -301,7 +288,6 @@ class TestDossierJournalExport(JournalExportTestCase):
             [row['event'] for row in self.journal(self.uid)
              if row['historyobject'] is None])
 
-    @skip(NOT_DELETED)
     def test_delete_flags_journal_entries_and_remarks(self):
         from plone import api
         self.add_remark(self.target, u'Hello')
@@ -418,7 +404,6 @@ class TestDocumentJournalExport(JournalExportTestCase):
             before + self.created_rows(other), self.journal(self.dossier_uid))
         self.assertItemsEqual(self.created_rows(), self.document_rows())
 
-    @skip(NOT_UPDATED)
     def test_update_exports_new_entries_of_document_once(self):
         self.sync_all(SYNC_1)
 
@@ -434,7 +419,6 @@ class TestDocumentJournalExport(JournalExportTestCase):
         self.sync_all(SYNC_3)
         self.assertItemsEqual(expected, self.document_rows())
 
-    @skip(NOT_UPDATED)
     def test_update_exports_new_dossier_entries_of_modified_document(self):
         self.sync_all(SYNC_1)
         dossier_before = self.journal(self.dossier_uid)
@@ -475,7 +459,6 @@ class TestDocumentJournalExport(JournalExportTestCase):
 
         self.assertEqual(before, self.document_rows())
 
-    @skip(NOT_DELETED)
     def test_delete_flags_document_and_dossier_entries(self):
         from plone import api
         other = self.create_document(self.target, u'Other')
