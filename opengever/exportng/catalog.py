@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import opengever.ogds.base  # isort:skip # noqa fix cyclic import
 from Acquisition import aq_parent
+from collections import Counter
 from DateTime import DateTime
 from datetime import date
 from datetime import datetime
@@ -34,7 +35,8 @@ import logging
 import os.path
 
 
-SYSTEM_COLUMNS = ('_modified_at', '_deleted', '_imported_at', '_objaddress')
+SYSTEM_COLUMNS = ('_modified_at', '_deleted', '_imported_at', '_objaddress',
+                  '_uploaded_at')
 BLOB_VERSION_KEY = 'CloneNamedFileBlobs/opengever.document.document.IDocumentSchema.file'
 CACHE = {}
 SQL_CHUNK_SIZE = 5000
@@ -385,17 +387,47 @@ class CatalogSyncer(object):
                     condition = and_(
                         scope(table, key, parent_uid), table.c._deleted == false())
                     existing = [
-                        row_signature(dict(row.items()), columns)
-                        for row in conn.execute(table.select().where(condition))]
-                    new = [row_signature(row, columns) for row in rows]
-                    if sorted(existing) == sorted(new):
+                        dict(row.items()) for row in conn.execute(
+                            table.select().where(condition))]
+                    # Only touch rows which differ: the other ones may carry
+                    # state of the consumer (e.g. `_uploaded_at`).
+                    missing = Counter(row_signature(r, columns) for r in rows)
+                    missing.subtract(
+                        Counter(row_signature(r, columns) for r in existing))
+                    stale = []
+                    for row in existing:
+                        signature = row_signature(row, columns)
+                        if missing[signature] < 0:
+                            missing[signature] += 1
+                            stale.append(row)
+                    new = []
+                    for row in rows:
+                        signature = row_signature(row, columns)
+                        if missing[signature] > 0:
+                            missing[signature] -= 1
+                            new.append(dict(row, _modified_at=now))
+                    if not stale and not new:
                         continue
                     changed += 1
-                    conn.execute(table.delete().where(condition))
-                    if rows:
-                        conn.execute(
-                            table.insert(),
-                            [dict(row, _modified_at=now) for row in rows])
+                    # Deleting matches all identical rows, restore the ones
+                    # which have to stay.
+                    kept = Counter(row_signature(r, columns) for r in existing)
+                    kept.subtract(
+                        Counter(row_signature(r, columns) for r in stale))
+                    stale_signatures = set(
+                        row_signature(r, columns) for r in stale)
+                    for row in existing:
+                        signature = row_signature(row, columns)
+                        if kept[signature] > 0 and signature in stale_signatures:
+                            kept[signature] -= 1
+                            new.append(dict(row))
+                    for row in stale:
+                        conn.execute(table.delete().where(and_(
+                            condition,
+                            *[table.c[column] == row[column]
+                              for column in columns])))
+                    if new:
+                        conn.execute(table.insert(), new)
         logger.info('Updated %s: %s', tablename, changed)
 
     def delete_objects(self, deleted):
@@ -772,7 +804,10 @@ class DocumentSyncer(CatalogSyncer):
 
     table = 'documents'
     additional_tables = ['document_versions', 'journal_entries']
-    additional_scopes = {'journal_entries': journal_scope}
+    additional_scopes = {
+        'document_versions': owner_scope,
+        'journal_entries': journal_scope,
+    }
     query = {
         'portal_type': ['opengever.document.document', 'ftw.mail.mail'],
         'trashed': False,
