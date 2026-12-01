@@ -71,3 +71,7 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-ti-4290-fix-security-reindex.md`
   summary: Commit the reindex-object-security walk in checkpoints.
   evidence: Unverified medium: the whole subtree is walked in one transaction, so conflicts may exhaust the 3 retries. A run on a large subtree under concurrent edits would settle it.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-document-versions-update-delete.md`
+  summary: Add a `ftw.mail.mail` test for the document_versions update and delete.
+  evidence: AGENTS.md requires document behavior to be tested for mail; DocumentSyncer covers mails but tests only use documents.
