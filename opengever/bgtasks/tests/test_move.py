@@ -1,6 +1,8 @@
 from AccessControl import Unauthorized
 from AccessControl.SecurityManagement import getSecurityManager
 from datetime import datetime
+from ftw.builder import Builder
+from ftw.builder import create
 from ftw.testbrowser import browsing
 from mock import patch
 from OFS.CopySupport import CopyError
@@ -18,6 +20,8 @@ from opengever.ogds.base.interfaces import IAdminUnitConfiguration
 from opengever.testing import IntegrationTestCase
 from plone import api
 from plone.locking.interfaces import ILockable
+from urllib import unquote
+from zlib import decompress
 import json
 import logging
 import transaction
@@ -173,6 +177,48 @@ class TestMoveObjectsTask(IntegrationTestCase):
 
         self.assertEqual(1, len(children['added']))
         self.assertEqual(moving_obj.UID(), children['added'].pop().UID())
+
+    def test_execute_moves_objects_from_clipboard_above_zope_size_limit(self):
+        # OFS's manage_pasteObjects rejects clipboards whose decoded data
+        # exceeds 8192 bytes; the task must paste them nonetheless.
+        source = create(Builder('dossier').within(self.leaf_repofolder))
+        objs = [create(Builder('document').within(source))
+                for _ in range(80)]
+        objs += [create(Builder('mail').within(source).with_dummy_message())
+                 for _ in range(10)]
+        clipboard = source.manage_cutObjects([obj.getId() for obj in objs])
+        self.assertGreater(len(decompress(unquote(clipboard))), 8192)
+
+        task = self._make_task(
+            self.empty_dossier.UID(), clipboard, self.administrator.getId(),
+            object_uids=[obj.UID() for obj in objs])
+
+        with patch('opengever.bgtasks.move.logger') as logger:
+            with self.observe_children(self.empty_dossier) as children:
+                MoveObjectsTask().execute(task, self._no_op_commit_checkpoint)
+
+        self.assertFalse(logger.warning.called)
+        self.assertItemsEqual(
+            [obj.UID() for obj in objs],
+            [obj.UID() for obj in children['added']])
+        self.assertEqual([], source.objectIds())
+
+    def test_execute_does_not_paste_without_add_permission_at_destination(self):
+        # paste_clipboard bypasses manage_pasteObjects, so the permission
+        # checks in _pasteObjects must still reject the queuing user.
+        moving_obj = self.subdocument
+        clipboard = self.subdossier.manage_cutObjects(moving_obj.getId())
+        task = self._make_task(
+            self.expired_dossier.UID(), clipboard, self.regular_user.getId())
+
+        with patch('opengever.bgtasks.move.logger') as logger:
+            with self.observe_children(self.expired_dossier) as children:
+                MoveObjectsTask().execute(task, self._no_op_commit_checkpoint)
+
+        self.assertEqual(0, len(children['added']))
+        self.assertIn(moving_obj.getId(), self.subdossier.objectIds())
+        self.assertEqual(1, logger.warning.call_count)
+        self.assertIn(u'Paste into', logger.warning.call_args[0][0])
 
     def test_execute_runs_paste_as_the_queuing_user(self):
         # The test is logged in as the administrator, but the task was

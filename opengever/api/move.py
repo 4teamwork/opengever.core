@@ -27,6 +27,10 @@ import plone
 import six
 
 
+# Maximum number of (unique) items that can be moved in one request.
+MAX_MOVE_ITEMS = 1000
+
+
 class Move(Move):
     """Moves existing content objects.
     """
@@ -114,6 +118,12 @@ class Move(Move):
             if path not in source_paths:
                 source_paths.add(path)
                 resolved.append((item, obj, path))
+
+        if len(resolved) > MAX_MOVE_ITEMS:
+            raise BadRequest(
+                _(u'msg_move_too_many_items',
+                  default=u'At most ${max_items} items can be moved at once.',
+                  mapping={'max_items': MAX_MOVE_ITEMS}))
 
         if resolved and has_move_lock(self.context):
             raise NotReportedForbidden(

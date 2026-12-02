@@ -55,3 +55,7 @@
 ## Deferred from: code review of 1-backend-move-validation.md (2026-11-11)
 
 - **API docs not updated for TI-4257**: `features.background_tasks` in `@config` and the new aggregated `@move` 403 shape (`additional_metadata.fields[]` with `item_title`) are missing from `docs/public/dev-manual/api/config.rst` and `api_changelog.rst`. `docs/` is denied to the agent, so the user must update them before merge.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-ti-4257-fix-clipboard-size-limit.md`
+  summary: `@move` resolves every raw `source` entry (traversal/catalog lookup) before applying MAX_MOVE_ITEMS, so a huge source list still causes unbounded lookups.
+  evidence: opengever/api/move.py resolution loop runs before the limit check; pre-existing (no cap at all before TI-4257). A cheap pre-check on len(source) (e.g. a multiple of the limit) would bound it without breaking duplicate handling.
