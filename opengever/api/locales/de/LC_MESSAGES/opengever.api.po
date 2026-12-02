@@ -143,6 +143,11 @@ msgstr "Dieses Element befindet sich in einem anderen Element, das verschoben wi
 msgid "msg_move_destination_locked"
 msgstr "Elemente können nicht an einen Ort verschoben werden, der gerade selbst verschoben wird."
 
+#. Default: "At most ${max_items} items can be moved at once."
+#: ./opengever/api/move.py
+msgid "msg_move_too_many_items"
+msgstr "Es können höchstens ${max_items} Elemente auf einmal verschoben werden."
+
 #. Default: "Inputs not valid"
 #: ./opengever/api/errors.py
 msgid "msg_inputs_not_valid"
