@@ -1,6 +1,7 @@
 from ftw.builder import Builder
 from ftw.builder import create
 from ftw.testbrowser import browsing
+from mock import patch
 from opengever.base.model import create_session
 from opengever.base.role_assignments import RoleAssignmentManager
 from opengever.base.role_assignments import SharingRoleAssignment
@@ -685,6 +686,47 @@ class TestMove(IntegrationTestCase):
         self.assertEqual(202, browser.status_code)
         self.assertEqual(1, len(browser.json))
         self.assertEqual(1, create_session().query(BackgroundTask).count())
+
+    @browsing
+    def test_move_rejects_more_than_max_items(self, browser):
+        self.activate_feature('bgtasks')
+        self.login(self.regular_user, browser)
+        sources = [self.document, self.mail_eml, self.subdocument]
+        with patch('opengever.api.move.MAX_MOVE_ITEMS', 2):
+            with browser.expect_http_error(code=400):
+                self.move(browser, self.empty_dossier,
+                          [obj.absolute_url() for obj in sources])
+
+        self.assertEqual(u'BadRequest', browser.json['type'])
+        self.assertEqual(u'At most 2 items can be moved at once.',
+                         browser.json['translated_message'])
+        self.assert_nothing_locked_or_queued(*sources)
+        self.assertEqual([], self.empty_dossier.objectIds())
+
+    @browsing
+    def test_move_accepts_exactly_max_items(self, browser):
+        self.activate_feature('bgtasks')
+        self.login(self.regular_user, browser)
+        with patch('opengever.api.move.MAX_MOVE_ITEMS', 2):
+            self.move(browser, self.empty_dossier,
+                      [self.document.absolute_url(),
+                       self.mail_eml.absolute_url()])
+
+        self.assertEqual(202, browser.status_code)
+        self.assertEqual(2, len(browser.json))
+
+    @browsing
+    def test_move_limit_counts_unique_sources(self, browser):
+        self.activate_feature('bgtasks')
+        self.login(self.regular_user, browser)
+        with patch('opengever.api.move.MAX_MOVE_ITEMS', 2):
+            self.move(browser, self.empty_dossier,
+                      [self.document.absolute_url(),
+                       self.document.absolute_url(),
+                       self.mail_eml.absolute_url()])
+
+        self.assertEqual(202, browser.status_code)
+        self.assertEqual(2, len(browser.json))
 
     def assert_move_locked_source_is_rejected(self, browser, source, destination):
         ILockable(source).lock(MOVE_LOCK)

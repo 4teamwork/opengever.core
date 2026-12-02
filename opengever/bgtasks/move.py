@@ -18,8 +18,16 @@ TASK_TYPE = u'move-objects'
 
 def paste_clipboard(destination, clipboard):
     """Paste a `manage_cutObjects()` clipboard into `destination`.
+
+    `manage_pasteObjects` limits the clipboard to 8192 bytes, which a move
+    of many items (or items with long ids) exceeds. The clipboard passed
+    here is always built server-side (and, for queued moves, read from the
+    trusted `background_tasks` table), never taken from a request or
+    cookie, so it is pasted without a size limit. `_pasteObjects` still
+    performs the paste-time permission checks (`_verifyObjectPaste` and the
+    source access checks).
     """
-    destination.manage_pasteObjects(cb_copy_data=clipboard)
+    destination._pasteObjects(clipboard, cb_maxsize=0)
 
 
 class MoveObjectsTask(BaseBackgroundTask):
@@ -66,8 +74,8 @@ class MoveObjectsTask(BaseBackgroundTask):
             real_user = member.getUser() if member is not None else None
             if real_user is None:
                 # Never fall through to pasting as the worker's own (system)
-                # user - that would bypass manage_pasteObjects's destination
-                # permission check entirely.
+                # user - that would bypass the paste-time permission checks
+                # in _pasteObjects (_verifyObjectPaste) entirely.
                 logger.warning(
                     u'Queuing user %s could not be resolved, skipping '
                     u'move_objects' % user_id)

@@ -146,6 +146,11 @@ msgstr ""
 msgid "msg_move_destination_locked"
 msgstr ""
 
+#. Default: "At most ${max_items} items can be moved at once."
+#: ./opengever/api/move.py
+msgid "msg_move_too_many_items"
+msgstr ""
+
 #. Default: "Inputs not valid"
 #: ./opengever/api/errors.py
 msgid "msg_inputs_not_valid"

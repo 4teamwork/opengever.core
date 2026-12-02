@@ -143,6 +143,11 @@ msgstr "This item is located inside another item that is being moved."
 msgid "msg_move_destination_locked"
 msgstr "Items cannot be moved into a destination that is currently being moved."
 
+#. Default: "At most ${max_items} items can be moved at once."
+#: ./opengever/api/move.py
+msgid "msg_move_too_many_items"
+msgstr "At most ${max_items} items can be moved at once."
+
 #. Default: "Inputs not valid"
 #: ./opengever/api/errors.py
 msgid "msg_inputs_not_valid"

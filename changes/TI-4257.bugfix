@@ -1,1 +1,1 @@
-Release the move lock when a background move task aborts on an unexpected error, reject moving items that are already being moved, and reject moving checked-out documents before the move is queued. [TI-4257]
+Release the move lock when a background move task aborts on an unexpected error, reject moving items that are already being moved, and reject moving checked-out documents before the move is queued. Fix background moves of many items failing because of the clipboard size limit, and limit @move to 1000 items per request. [TI-4257]
