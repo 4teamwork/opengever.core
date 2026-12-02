@@ -1,1 +1,0 @@
-Return translated API error messages and per-item move errors in container deployments by loading the opengever.api overrides. [TI-4257]

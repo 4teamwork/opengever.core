@@ -10,6 +10,16 @@ Versions are of the form MAJOR.MINOR.PATCH. Each MINOR release (MAJOR.MINOR.0) i
 
 .. towncrier release notes start
 
+2026.6.2 (2026-12-02)
+---------------------
+
+Bug fixes:
+
+
+- Fix background moves of many items failing because of the clipboard size limit, and limit @move to 1000 items per request. [TI-4257] [TI-4257]
+- Return translated API error messages and per-item move errors in container deployments by loading the opengever.api overrides. [TI-4257] [TI-4257-1]
+
+
 2026.6.1 (2026-11-27)
 ---------------------
 

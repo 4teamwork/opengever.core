@@ -1,1 +1,0 @@
-Fix background moves of many items failing because of the clipboard size limit, and limit @move to 1000 items per request. [TI-4257]
