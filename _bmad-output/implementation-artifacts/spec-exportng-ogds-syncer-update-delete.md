@@ -32,7 +32,7 @@ Decisions (choices the user would not notice; recorded here):
 - `OGDSSyncer.sync` was split into `serialize()` (all tables' rows) and `sync_table()` (diff and write). `MeetingParticipantsSerializer` sets `has_many`, so `MeetingParticipantsSyncer` no longer needs its own `sync`. `get_ogds_items()` is no longer called twice.
 - Tests: `OGDSSyncerTestMixin` in `tests/base.py` (covers main and additional tables, checks that `_imported_at`/`_objaddress` survive updates), `tests/test_ogds_syncers.py` (users, groups, committees, committee members) and `tests/test_meeting_syncers.py` (meetings, meeting participants, agenda items, proposals). The tests also cover undeleting a user or meeting that comes back. Expected values are a golden master from a run, checked against the fixture.
 - Deletions in tests partly use raw SQL deletes, because ORM cascades (teams, FKs) fail on SQLite.
-- Observed, not changed: `meeting_participants` includes cancelled meetings, which `meetings` excludes. A meeting's presidency or secretary is only exported when they are also a participant. The `projekt_laeaer` fixture group title is double encoded.
+- Follow-up: `meeting_participants` now excludes cancelled meetings, like `meetings`. Observed, not changed: a meeting's presidency or secretary is only exported when they are also a participant. The `projekt_laeaer` fixture group title is double encoded.
 - Verified: `bin/test -m opengever.exportng` runs 103 tests, all pass. flake8 and isort are clean.
 
 ## Review Triage Log

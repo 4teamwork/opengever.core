@@ -452,6 +452,7 @@ class MeetingParticipantsSyncer(OGDSSyncer):
 
     table = 'meeting_participants'
     sql_keys = ('meeting', 'participant')
+    filter = Meeting.workflow_state != 'cancelled'
     model = Meeting
     key = 'meeting_id'
     serializer = MeetingParticipantsSerializer

@@ -110,8 +110,8 @@ class TestMeetingParticipantsSyncer(OGDSSyncerTestMixin, IntegrationTestCase):
 
     def expected_rows(self):
         rows = {}
-        # Cancelled meetings are included
-        for number in range(1, 5):
+        # The cancelled meeting (meeting-4) is not exported.
+        for number in range(1, 4):
             meeting = u'meeting-{}'.format(number)
             for participant, attendance in [(PARTICIPANT_1, True),
                                             (PARTICIPANT_2, True),
@@ -136,13 +136,13 @@ class TestMeetingParticipantsSyncer(OGDSSyncerTestMixin, IntegrationTestCase):
             key: dict(row, attendance=True, role=u'Vorsitz')}}
 
     def delete(self):
-        delete_rows(Meeting, Meeting.meeting_id == 4)
+        Meeting.query.get(3).workflow_state = 'cancelled'
 
     def deleted_rows(self):
         return {'meeting_participants': [
-            (u'meeting-4', PARTICIPANT_1),
-            (u'meeting-4', PARTICIPANT_2),
-            (u'meeting-4', ABSENTEE),
+            (u'meeting-3', PARTICIPANT_1),
+            (u'meeting-3', PARTICIPANT_2),
+            (u'meeting-3', ABSENTEE),
         ]}
 
 
