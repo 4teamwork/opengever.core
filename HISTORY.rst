@@ -10,6 +10,12 @@ Versions are of the form MAJOR.MINOR.PATCH. Each MINOR release (MAJOR.MINOR.0) i
 
 .. towncrier release notes start
 
+2026.6.3 (2026-12-03)
+---------------------
+
+No significant changes.
+
+
 2026.6.2 (2026-12-02)
 ---------------------
 
