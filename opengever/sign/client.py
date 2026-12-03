@@ -4,8 +4,35 @@ from ftw.bumblebee.interfaces import IBumblebeeServiceV3
 from os import environ
 from plone import api
 from zope.globalrequest import getRequest
+import logging
 import os
 import requests
+
+
+logger = logging.getLogger('opengever.sign')
+
+MAX_LOGGED_RESPONSE_LENGTH = 1000
+
+
+def _raise_for_status(resp, message, *args):
+    """Log status and (truncated) response body of a failed ogsign request,
+    then raise as `raise_for_status` would.
+
+    Why: `requests` builds the HTTPError message from the status code and
+    URL only, so ogsign's response body, which holds the actual reason
+    (e.g. DRF validation errors), would be lost. Without it, a rejected
+    signing job only shows up as "400 Client Error: Bad Request" in the logs
+    and cannot be diagnosed. We log on the GEVER side because only GEVER
+    knows which document is involved.
+
+    Only the response is logged, never the request payload, since it
+    contains access tokens.
+    """
+    if not resp.ok:
+        logger.error(
+            message + ' ogsign responded with status %s: %s',
+            *(args + (resp.status_code, resp.text[:MAX_LOGGED_RESPONSE_LENGTH])))
+    resp.raise_for_status()
 
 
 class SignServiceClient(object):
@@ -45,7 +72,9 @@ class SignServiceClient(object):
                   'bumblebee_access_token': get_conversion_access_token(),
                   })
 
-        resp.raise_for_status()
+        _raise_for_status(
+            resp, 'Queueing signing job failed for document %s (UID %s).',
+            document.absolute_url(), document.UID())
         return resp.json()
 
     def abort_signing(self, job_id):
@@ -61,7 +90,8 @@ class SignServiceClient(object):
             '{}/signing-jobs/{}/backoff_status'.format(self.sign_service_url, job_id),
             headers={"Accept": "application/json"},
             timeout=3)
-        resp.raise_for_status()
+        _raise_for_status(
+            resp, 'Fetching backoff status failed for signing job %s.', job_id)
         return resp.json()
 
 
