@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 from Acquisition import aq_parent
+from collections import OrderedDict
 from datetime import date
 from datetime import datetime
 from DateTime import DateTime
@@ -16,7 +17,8 @@ from opengever.meeting.model import Proposal
 from opengever.ogds.models.group import Group
 from opengever.ogds.models.user import User
 from plone.app.uuid.utils import uuidToObject
-from sqlalchemy.sql.expression import false
+from sqlalchemy import and_
+from sqlalchemy import bindparam
 from zope.component.hooks import getSite
 import logging
 
@@ -26,6 +28,7 @@ logger = logging.getLogger('opengever.exportng')
 
 class OGDSItemSerializer(object):
 
+    has_many = False
     mapping = []
     additional_mappings = {}
 
@@ -54,19 +57,28 @@ class OGDSItemSerializer(object):
 
 
 class OGDSSyncer(object):
+    """Syncs OGDS items into the export tables.
+
+    Existing rows are kept: new items are inserted, rows whose exported data
+    changed are updated and rows of vanished items are flagged as deleted.
+    Rows are identified by `sql_keys`, or by all their mapped columns if
+    `sql_keys` is None. The additional tables of the serializer (link tables)
+    are always identified by all their mapped columns.
+    """
 
     filter = None
+    sql_keys = None
 
     def __init__(self, engine, metadata):
         self.engine = engine
         self.metadata = metadata
         self.site = getSite()
 
-    def get_sql_items(self):
-        table = self.metadata.tables[self.table]
-        stmt = table.select().where(table.c._deleted == false())
+    def get_sql_rows(self, tablename):
+        table = self.metadata.tables[tablename]
         with self.engine.connect() as conn:
-            return conn.execute(stmt).fetchall()
+            return [dict(row.items())
+                    for row in conn.execute(table.select()).fetchall()]
 
     def get_ogds_items(self):
         distinct_attr = getattr(self.model, self.key)
@@ -75,31 +87,26 @@ class OGDSSyncer(object):
             query = query.filter(self.filter)
         return query.distinct(distinct_attr).all()
 
-    def truncate(self):
-        with self.engine.begin() as conn:
-            conn.execution_options(autocommit=True).execute(
-                "TRUNCATE TABLE {}".format(self.table))
-
-    def sync(self):
-        self.truncate()
-
+    def serialize(self):
+        """Returns the rows of the main and the additional tables."""
         total_time = timer()
         lap_time = timer()
         counter = 0
 
-        inserts = []
-        additional_inserts = {}
+        rows = {self.table: []}
+        for tablename in self.serializer.additional_mappings:
+            rows[tablename] = []
         ogds_items = self.get_ogds_items()
         ogds_items_len = len(ogds_items)
         logger.info('Exporting %s %s...', ogds_items_len, self.table)
-        for item in self.get_ogds_items():
+        for item in ogds_items:
             serializer = self.serializer(item)
-            inserts.append(serializer.data())
-            for tablename in self.serializer.additional_mappings.keys():
-                additional_data = serializer.additional_data(tablename)
-                if additional_data:
-                    additional_inserts.setdefault(tablename, []).extend(
-                        additional_data)
+            if serializer.has_many:
+                rows[self.table].extend(serializer.data())
+            else:
+                rows[self.table].append(serializer.data())
+            for tablename in self.serializer.additional_mappings:
+                rows[tablename].extend(serializer.additional_data(tablename))
 
             counter += 1
             if counter % 100 == 0:
@@ -109,16 +116,91 @@ class OGDSSyncer(object):
                 )
                 garbage_collect(self.site)
         logger.info('Processed %d items in %s.', counter, next(total_time))
+        return rows
 
-        if inserts:
-            table = self.metadata.tables[self.table]
-            with self.engine.connect() as conn:
+    def sync(self):
+        rows = self.serialize()
+        self.sync_table(
+            self.table, self.serializer.mapping, self.sql_keys, rows[self.table])
+        for tablename, mapping in self.serializer.additional_mappings.items():
+            self.sync_table(tablename, mapping, None, rows[tablename])
+
+    def sync_table(self, tablename, mapping, keys, rows):
+        table = self.metadata.tables[tablename]
+        columns = sorted(attr.col_name for attr in mapping)
+        if keys is None:
+            keys = columns
+
+        def key_of(row):
+            return tuple(row[key] for key in keys)
+
+        ogds_rows = OrderedDict()
+        for row in rows:
+            row = normalize_row(row, columns)
+            ogds_rows[key_of(row)] = row
+
+        sql_rows = {}
+        for row in self.get_sql_rows(tablename):
+            key = key_of(row)
+            # Prefer a row which is not deleted, if there are duplicates.
+            if key not in sql_rows or sql_rows[key]['_deleted']:
+                sql_rows[key] = row
+
+        now = datetime.now()
+        inserts = []
+        updates = []
+        deletes = []
+        for key, row in ogds_rows.items():
+            sql_row = sql_rows.get(key)
+            if sql_row is None:
+                inserts.append(dict(row, _modified_at=now, _deleted=False))
+            elif sql_row['_deleted'] or any(
+                    row[column] != sql_row[column] for column in columns):
+                update = dict(row, _modified_at=now, _deleted=False)
+                update.update(key_params(keys, key))
+                updates.append(update)
+        for key, sql_row in sql_rows.items():
+            if key not in ogds_rows and not sql_row['_deleted']:
+                delete = {'_modified_at': now, '_deleted': True}
+                delete.update(key_params(keys, key))
+                deletes.append(delete)
+
+        condition = and_(*[
+            table.c[key].isnot_distinct_from(bindparam(key_param(key)))
+            for key in keys])
+        with self.engine.begin() as conn:
+            if inserts:
                 conn.execute(table.insert(), inserts)
-                logger.info('Added %s: %s', table, len(inserts))
-                for tablename, ainserts in additional_inserts.items():
-                    atable = self.metadata.tables[tablename]
-                    conn.execute(atable.insert(), ainserts)
-                    logger.info('Added %s: %s', atable, len(ainserts))
+            if updates:
+                conn.execute(table.update().where(condition), updates)
+            if deletes:
+                conn.execute(table.update().where(condition), deletes)
+        logger.info('Added %s: %s, updated: %s, deleted: %s',
+                    tablename, len(inserts), len(updates), len(deletes))
+
+
+def key_param(key):
+    return 'k_{}'.format(key)
+
+
+def key_params(keys, values):
+    return {key_param(key): value for key, value in zip(keys, values)}
+
+
+def normalize_value(value):
+    """Normalizes a value to how it is read back from the database."""
+    if isinstance(value, str):
+        return value.decode('utf-8')
+    if isinstance(value, datetime) and value.tzinfo is not None:
+        # Keep the wall-clock time, like `as_datetime` of the serializers.
+        return value.replace(tzinfo=None)
+    if isinstance(value, (list, tuple)):
+        return [normalize_value(item) for item in value]
+    return value
+
+
+def normalize_row(row, columns):
+    return {column: normalize_value(row.get(column)) for column in columns}
 
 
 class UserSerializer(OGDSItemSerializer):
@@ -134,6 +216,7 @@ class UserSerializer(OGDSItemSerializer):
 class UserSyncer(OGDSSyncer):
 
     table = 'users'
+    sql_keys = ('email',)
     model = User
     key = 'email'
     serializer = UserSerializer
@@ -151,6 +234,7 @@ class GroupSerializer(OGDSItemSerializer):
 class GroupSyncer(OGDSSyncer):
 
     table = 'groups'
+    sql_keys = ('groupname',)
     model = Group
     key = 'groupname'
     serializer = GroupSerializer
@@ -203,6 +287,7 @@ class CommitteeSerializer(OGDSItemSerializer):
 class CommitteeSyncer(OGDSSyncer):
 
     table = 'committees'
+    sql_keys = ('objexternalkey',)
     model = Committee
     key = 'committee_id'
     serializer = CommitteeSerializer
@@ -226,6 +311,9 @@ class CommitteeMemberSerializer(OGDSItemSerializer):
 
 
 class CommitteeMemberSyncer(OGDSSyncer):
+    """A member may have several memberships in a committee, rows are
+    therefore identified by all their columns.
+    """
 
     table = 'committee_participants'
     model = Membership
@@ -318,6 +406,7 @@ class MeetingSerializer(OGDSItemSerializer):
 class MeetingSyncer(OGDSSyncer):
 
     table = 'meetings'
+    sql_keys = ('objexternalkey',)
     filter = Meeting.workflow_state != 'cancelled'
     model = Meeting
     key = 'meeting_id'
@@ -326,6 +415,7 @@ class MeetingSyncer(OGDSSyncer):
 
 class MeetingParticipantsSerializer(OGDSItemSerializer):
 
+    has_many = True
     mapping = [
         Attribute('meeting_id', 'meeting', 'varchar'),
         Attribute('participant', 'participant', 'varchar'),
@@ -361,21 +451,10 @@ class MeetingParticipantsSerializer(OGDSItemSerializer):
 class MeetingParticipantsSyncer(OGDSSyncer):
 
     table = 'meeting_participants'
+    sql_keys = ('meeting', 'participant')
     model = Meeting
     key = 'meeting_id'
     serializer = MeetingParticipantsSerializer
-
-    def sync(self):
-        self.truncate()
-        inserts = []
-        for item in self.get_ogds_items():
-            serializer = self.serializer(item)
-            inserts += serializer.data()
-
-        table = self.metadata.tables[self.table]
-        with self.engine.connect() as conn:
-            conn.execute(table.insert(), inserts)
-        logger.info('Added %s: %s', table, len(inserts))
 
 
 class AgendaItemSerializer(OGDSItemSerializer):
@@ -486,6 +565,7 @@ class AgendaItemSerializer(OGDSItemSerializer):
 class AgendaItemSyncer(OGDSSyncer):
 
     table = 'agendaitems'
+    sql_keys = ('objexternalkey',)
     model = AgendaItem
     key = 'agenda_item_id'
     serializer = AgendaItemSerializer
@@ -593,6 +673,7 @@ class ProposalSerializer(OGDSItemSerializer):
 class ProposalSyncer(OGDSSyncer):
 
     table = 'proposals'
+    sql_keys = ('objexternalkey',)
     model = Proposal
     key = 'proposal_id'
     serializer = ProposalSerializer
