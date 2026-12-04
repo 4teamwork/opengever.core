@@ -59,3 +59,7 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-ti-4257-fix-clipboard-size-limit.md`
   summary: `@move` resolves every raw `source` entry (traversal/catalog lookup) before applying MAX_MOVE_ITEMS, so a huge source list still causes unbounded lookups.
   evidence: opengever/api/move.py resolution loop runs before the limit check; pre-existing (no cap at all before TI-4257). A cheap pre-check on len(source) (e.g. a multiple of the limit) would bound it without breaking duplicate handling.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-document-versions-update-delete.md`
+  summary: Add a `ftw.mail.mail` test for the document_versions update and delete.
+  evidence: AGENTS.md requires document behavior to be tested for mail; DocumentSyncer covers mails but tests only use documents.
