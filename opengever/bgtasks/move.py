@@ -1,4 +1,6 @@
 from AccessControl import Unauthorized
+from OFS.CopySupport import _cb_decode
+from OFS.CopySupport import _cb_encode
 from OFS.CopySupport import CopyError
 from OFS.CopySupport import ResourceLockedError
 from opengever.base.security import run_as_user
@@ -8,6 +10,7 @@ from opengever.locking.lock import MOVE_LOCK
 from plone import api
 from plone.locking.interfaces import ILockable
 from plone.locking.interfaces import ITTWLockable
+from plone.uuid.interfaces import IUUID
 import logging
 
 
@@ -83,22 +86,59 @@ class MoveObjectsTask(BaseBackgroundTask):
 
             real_user = real_user.__of__(api.portal.get().acl_users)
 
-            with run_as_user(real_user):
-                try:
-                    paste_clipboard(destination, clipboard.encode('ascii'))
-                except (ValueError, CopyError, ResourceLockedError,
-                        Unauthorized) as exc:
-                    # These are expected, non-retryable paste-time failures
-                    # (e.g. pasting a checked-out document, or the queuing user
-                    # lacking Add/access permission at the destination or
-                    # source). Retrying would not help and would only generate
-                    # noisy Sentry reports for conditions that are deliberately
-                    # not reported when raised synchronously.
-                    logger.warning(
-                        u'Paste into %s failed, skipping move_objects: %s' % (
-                            destination_uid, exc))
+            checkpoint = self.get_checkpoint(task) or {}
+            clipboard = checkpoint.get(u'clipboard') or clipboard
+            object_uids = checkpoint.get(u'object_uids', object_uids)
+
+            try:
+                op, paths = _cb_decode(clipboard.encode('ascii'), maxsize=0)
+            except Exception:
+                logger.warning(
+                    u'Invalid clipboard, skipping move_objects')
+                return
+
+            total = len(paths)
+            paths = list(paths)
+            object_uids = list(object_uids)
+            while paths:
+                path = paths.pop(0)
+                single_clipboard = _cb_encode((op, [path]))
+                moved_uid = self._get_uid(destination, path)
+
+                with run_as_user(real_user):
+                    try:
+                        paste_clipboard(destination, single_clipboard)
+                    except (ValueError, CopyError, ResourceLockedError,
+                            Unauthorized) as exc:
+                        # These are expected, non-retryable paste-time
+                        # failures (e.g. pasting a checked-out document, or
+                        # the queuing user lacking Add/access permission at
+                        # the destination or source). Retrying would not help
+                        # and would only generate noisy Sentry reports for
+                        # conditions that are deliberately not reported when
+                        # raised synchronously. The object is skipped, the
+                        # remaining ones are still moved.
+                        logger.warning(
+                            u'Paste of %s into %s failed, skipping: %s' % (
+                                u'/'.join(path), destination_uid, exc))
+
+                if moved_uid in object_uids:
+                    object_uids.remove(moved_uid)
+                    self._release_locks([moved_uid])
+
+                commit_checkpoint(
+                    {u'clipboard': _cb_encode((op, paths)),
+                     u'object_uids': object_uids},
+                    total - len(paths), total)
         finally:
             self._release_locks(object_uids)
+
+    def _get_uid(self, destination, path):
+        try:
+            obj = destination.getPhysicalRoot().unrestrictedTraverse(path)
+        except Exception:
+            return None
+        return IUUID(obj, None)
 
     def cleanup_after_failure(self, task):
         """Release MOVE_LOCK once the task failed for good.
@@ -108,7 +148,9 @@ class MoveObjectsTask(BaseBackgroundTask):
         lock is kept so the objects cannot be queued for another move.
         """
         args = self.get_arguments(task)
-        self._release_locks(args.get(u'object_uids') or [])
+        checkpoint = self.get_checkpoint(task) or {}
+        self._release_locks(
+            checkpoint.get(u'object_uids', args.get(u'object_uids')) or [])
 
     def _release_locks(self, object_uids):
         if not object_uids:

@@ -5,6 +5,8 @@ from ftw.builder import Builder
 from ftw.builder import create
 from ftw.testbrowser import browsing
 from mock import patch
+from OFS.CopySupport import _cb_decode
+from OFS.CopySupport import _cb_encode
 from OFS.CopySupport import CopyError
 from OFS.CopySupport import ResourceLockedError
 from opengever.base.model import create_session
@@ -12,6 +14,7 @@ from opengever.bgtasks.model import BackgroundTask
 from opengever.bgtasks.model import TASK_STATUS_FAILED
 from opengever.bgtasks.model import TASK_STATUS_PENDING
 from opengever.bgtasks.move import MoveObjectsTask
+from opengever.bgtasks.move import paste_clipboard
 from opengever.bgtasks.move import TASK_TYPE
 from opengever.bgtasks.worker import BackgroundTaskWorker
 from opengever.dossier.tests.test_move_items import MoveItemsHelper
@@ -162,7 +165,7 @@ class TestMoveObjectsTask(IntegrationTestCase):
         transaction.commit()
         return task
 
-    def _no_op_commit_checkpoint(self, data):
+    def _no_op_commit_checkpoint(self, data, processed=None, total=None):
         pass
 
     def test_execute_moves_the_object(self):
@@ -203,6 +206,99 @@ class TestMoveObjectsTask(IntegrationTestCase):
             [obj.UID() for obj in children['added']])
         self.assertEqual([], source.objectIds())
 
+    def _two_objects_clipboard(self):
+        source = create(Builder('dossier').within(self.leaf_repofolder))
+        first = create(Builder('document').within(source))
+        second = create(Builder('document').within(source))
+        clipboard = source.manage_cutObjects(
+            [first.getId(), second.getId()])
+        return source, first, second, clipboard
+
+    def test_execute_commits_a_checkpoint_per_object(self):
+        source, first, second, clipboard = self._two_objects_clipboard()
+        for obj in (first, second):
+            ILockable(obj).lock(MOVE_LOCK)
+        task = self._make_task(
+            self.empty_dossier.UID(), clipboard, self.administrator.getId(),
+            object_uids=[first.UID(), second.UID()])
+
+        checkpoints = []
+
+        def commit_checkpoint(data, processed, total=None):
+            checkpoints.append((data, processed, total))
+            # Each object has been moved and unlocked on its own.
+            self.assertEqual(
+                [obj.UID() for obj in (first, second)][processed:],
+                data[u'object_uids'])
+
+        MoveObjectsTask().execute(task, commit_checkpoint)
+
+        self.assertEqual([(1, 2), (2, 2)], [(c[1], c[2]) for c in checkpoints])
+        op, remaining = _cb_decode(checkpoints[0][0][u'clipboard'], maxsize=0)
+        self.assertEqual(1, op)
+        self.assertEqual(1, len(remaining))
+        self.assertEqual(
+            (1, []), _cb_decode(checkpoints[1][0][u'clipboard'], maxsize=0))
+        self.assertFalse(ILockable(first).locked())
+        self.assertFalse(ILockable(second).locked())
+
+    def test_execute_resumes_with_the_clipboard_of_the_checkpoint(self):
+        source, first, second, clipboard = self._two_objects_clipboard()
+        ILockable(second).lock(MOVE_LOCK)
+        task = self._make_task(
+            self.empty_dossier.UID(), clipboard, self.administrator.getId(),
+            object_uids=[first.UID(), second.UID()])
+        op, paths = _cb_decode(clipboard, maxsize=0)
+        task.checkpoint_data = json.dumps({
+            u'clipboard': _cb_encode((op, paths[1:])),
+            u'object_uids': [second.UID()]})
+
+        with self.observe_children(self.empty_dossier) as children:
+            MoveObjectsTask().execute(task, self._no_op_commit_checkpoint)
+
+        self.assertEqual(
+            [second.UID()], [obj.UID() for obj in children['added']])
+        self.assertIn(first.getId(), source.objectIds())
+        self.assertFalse(ILockable(second).locked())
+
+    def test_execute_continues_with_next_object_after_expected_failure(self):
+        source, first, second, clipboard = self._two_objects_clipboard()
+        ILockable(first).lock(MOVE_LOCK)
+        ILockable(second).lock(MOVE_LOCK)
+        task = self._make_task(
+            self.empty_dossier.UID(), clipboard, self.administrator.getId(),
+            object_uids=[first.UID(), second.UID()])
+
+        real_paste = paste_clipboard
+        calls = []
+
+        def paste(destination, cb):
+            calls.append(cb)
+            if len(calls) == 1:
+                raise CopyError('boom')
+            return real_paste(destination, cb)
+
+        with patch('opengever.bgtasks.move.paste_clipboard', paste):
+            with self.observe_children(self.empty_dossier) as children:
+                MoveObjectsTask().execute(task, self._no_op_commit_checkpoint)
+
+        self.assertEqual(2, len(calls))
+        self.assertEqual(
+            [second.UID()], [obj.UID() for obj in children['added']])
+        self.assertFalse(ILockable(first).locked())
+        self.assertFalse(ILockable(second).locked())
+
+    def test_execute_skips_invalid_clipboard(self):
+        moving_obj = self.subdocument
+        ILockable(moving_obj).lock(MOVE_LOCK)
+        task = self._make_task(
+            self.empty_dossier.UID(), u'irrelevant-clipboard',
+            self.administrator.getId(), object_uids=[moving_obj.UID()])
+
+        MoveObjectsTask().execute(task, self._no_op_commit_checkpoint)
+
+        self.assertFalse(ILockable(moving_obj).locked())
+
     def test_execute_does_not_paste_without_add_permission_at_destination(self):
         # paste_clipboard bypasses manage_pasteObjects, so the permission
         # checks in _pasteObjects must still reject the queuing user.
@@ -218,7 +314,7 @@ class TestMoveObjectsTask(IntegrationTestCase):
         self.assertEqual(0, len(children['added']))
         self.assertIn(moving_obj.getId(), self.subdossier.objectIds())
         self.assertEqual(1, logger.warning.call_count)
-        self.assertIn(u'Paste into', logger.warning.call_args[0][0])
+        self.assertIn(u'Paste of', logger.warning.call_args[0][0])
 
     def test_execute_runs_paste_as_the_queuing_user(self):
         # The test is logged in as the administrator, but the task was
@@ -284,10 +380,9 @@ class TestMoveObjectsTask(IntegrationTestCase):
         self.assertEqual(0, len(calls))
 
     def test_execute_swallows_expected_paste_failures(self):
+        clipboard = self.subdossier.manage_cutObjects(self.subdocument.getId())
         task = self._make_task(
-            self.empty_dossier.UID(),
-            u'irrelevant-clipboard',
-            self.administrator.getId())
+            self.empty_dossier.UID(), clipboard, self.administrator.getId())
 
         import opengever.bgtasks.move as move_mod
         real_paste = move_mod.paste_clipboard
@@ -318,11 +413,10 @@ class TestMoveObjectsTask(IntegrationTestCase):
 
     def test_execute_unlocks_object_after_expected_paste_failure(self):
         moving_obj = self.subdocument
+        clipboard = self.subdossier.manage_cutObjects(moving_obj.getId())
         ILockable(moving_obj).lock(MOVE_LOCK)
         task = self._make_task(
-            self.empty_dossier.UID(),
-            u'irrelevant-clipboard',
-            self.administrator.getId(),
+            self.empty_dossier.UID(), clipboard, self.administrator.getId(),
             object_uids=[moving_obj.UID()])
 
         import opengever.bgtasks.move as move_mod

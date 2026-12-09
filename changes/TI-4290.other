@@ -1,0 +1,1 @@
+Move objects of a background move task in one transaction per object, so progress is kept and resumed after a failure.
