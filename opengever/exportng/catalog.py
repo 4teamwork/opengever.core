@@ -977,10 +977,13 @@ class TaskSerializer(CatalogItemSerializer):
         data = super(TaskSerializer, self).data()
         # We have to export a task (workflow) for each document
         docs = self.obj.task_documents()
-        del data['objectid']
+        parent_uid = data.pop('objectid')
         objectids = [doc.UID() for doc in docs]
         if self.create_task_pdfs:
             objectids.append('{}-doc'.format(self.obj.UID()))
+        if not objectids:
+            # Without a related document, relate the workflow to the parent.
+            objectids.append(parent_uid)
         return [dict(objectid=objectid, **data) for objectid in objectids]
 
     def documents_data(self):

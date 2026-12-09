@@ -232,6 +232,7 @@ class TestTaskSyncerWithoutPDFs(IntegrationTestCase):
         metadata.drop_all()
         metadata.clear()
         Syncer().create_tables()
+        self.addCleanup(metadata.drop_all)
         self.metadata = metadata
         self.data_dir = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.data_dir)
@@ -258,7 +259,7 @@ class TestTaskSyncerWithoutPDFs(IntegrationTestCase):
         self.assertEqual([], self.rows('documents'))
         self.assertEqual([], self.rows('document_versions'))
 
-    def test_workflows_are_exported_for_task_documents_only(self):
+    def test_workflows_are_exported_for_task_documents(self):
         from opengever.exportng import catalog
         catalog.TaskSyncer().sync()
 
@@ -269,3 +270,18 @@ class TestTaskSyncerWithoutPDFs(IntegrationTestCase):
         self.assertIn(
             (self.task.UID(), self.document.UID()),
             [(row['objexternalkey'], row['objectid']) for row in rows])
+
+    def test_task_without_documents_is_related_to_its_parent(self):
+        from opengever.exportng import catalog
+        from plone import api
+        catalog.TaskSyncer().sync()
+
+        uid = u'createtasks000000000000000000004'
+        task = api.content.get(UID=uid)
+        self.assertEqual([], task.task_documents())
+        rows = [row for row in self.rows('workflows')
+                if row['objexternalkey'] == uid]
+        self.assertEqual(
+            [task.get_parent().UID() if hasattr(task, 'get_parent')
+             else task.aq_parent.UID()],
+            [row['objectid'] for row in rows])
