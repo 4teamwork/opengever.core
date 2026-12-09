@@ -63,7 +63,7 @@ def queue_task(task_type, admin_unit_id, arguments=None, priority=DEFAULT_PRIORI
 
     if not is_background_tasks_enabled():
         handler = get_task_class(task_type)()
-        handler.execute(task, lambda data: None)
+        handler.execute(task, lambda data, processed=None, total=None: None)
         task.status = TASK_STATUS_SUCCEEDED
         return task
 
