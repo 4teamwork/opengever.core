@@ -1,0 +1,1 @@
+Log ogsign's response body when a signing request is rejected, to make failures diagnosable. [TI-4277]
