@@ -35,6 +35,21 @@ def exportng(app, args):
         action='store_true',
     )
     parser.add_argument(
+        '--with-custom-properties',
+        help='Export custom properties and types of dossiers and documents',
+        action='store_true',
+    )
+    parser.add_argument(
+        '--with-dossier-custom-properties',
+        help='Export custom properties and types of dossiers only',
+        action='store_true',
+    )
+    parser.add_argument(
+        '--with-document-custom-properties',
+        help='Export custom properties and types of documents only',
+        action='store_true',
+    )
+    parser.add_argument(
         '--path', '-p',
         help='Restrict export to the given path',
         action='append',
@@ -60,7 +75,16 @@ def exportng(app, args):
 
     site_path = '/'.join(site.getPhysicalPath())
     path = [os.path.join(site_path, p.lstrip('/')) for p in options.path]
-    syncer = Syncer(path=path, create_task_pdfs=options.create_task_pdfs)
+    syncer = Syncer(
+        path=path,
+        create_task_pdfs=options.create_task_pdfs,
+        with_dossier_custom_properties=(
+            options.with_custom_properties
+            or options.with_dossier_custom_properties),
+        with_document_custom_properties=(
+            options.with_custom_properties
+            or options.with_document_custom_properties),
+    )
     syncer.create_tables()
     with elevated_privileges(user_id='zopemaster'):
         syncer.sync()

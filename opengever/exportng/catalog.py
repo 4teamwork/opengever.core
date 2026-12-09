@@ -509,6 +509,8 @@ class FileplanEntrySyncer(CatalogSyncer):
 
 class DossierSerializer(CatalogItemSerializer):
 
+    with_custom_properties = False
+
     mapping = [
         Attribute('UID', 'objexternalkey', 'varchar'),
         Attribute('parent_uid', 'objprimaryrelated', 'varchar'),
@@ -571,6 +573,8 @@ class DossierSerializer(CatalogItemSerializer):
         return self.dexterity_field_value('classification').upper()
 
     def dossier_type(self):
+        if not self.with_custom_properties:
+            return None
         field = self.dexterity_field('custom_properties')
         active_slot = field.get_active_assignment_slot(self.obj)
         if active_slot is None:
@@ -580,6 +584,8 @@ class DossierSerializer(CatalogItemSerializer):
             return active_slot
 
     def custom_properties(self):
+        if not self.with_custom_properties:
+            return None
         return json_serializable(get_custom_properties(self.obj)) or None
 
     def sort_order(self):
@@ -618,6 +624,10 @@ class DossierSyncer(CatalogSyncer):
     }
     serializer = DossierSerializer
 
+    def __init__(self, query=None, with_custom_properties=False):
+        super(DossierSyncer, self).__init__(query)
+        self.serializer.with_custom_properties = with_custom_properties
+
 
 class SubdossierSyncer(DossierSyncer):
 
@@ -635,6 +645,8 @@ class SubdossierSyncer(DossierSyncer):
 
 
 class DocumentSerializer(CatalogItemSerializer):
+
+    with_custom_properties = False
 
     mapping = [
         Attribute('UID', 'objexternalkey', 'varchar'),
@@ -686,6 +698,8 @@ class DocumentSerializer(CatalogItemSerializer):
         return int(IReferenceNumber(self.obj).get_local_number())
 
     def document_type(self):
+        if not self.with_custom_properties:
+            return None
         field = self.dexterity_field('custom_properties')
         active_slot = field.get_active_assignment_slot(self.obj)
         if active_slot is None:
@@ -695,6 +709,8 @@ class DocumentSerializer(CatalogItemSerializer):
             return active_slot
 
     def custom_properties(self):
+        if not self.with_custom_properties:
+            return None
         return json_serializable(get_custom_properties(self.obj)) or None
 
     # proposals:
@@ -813,6 +829,10 @@ class DocumentSyncer(CatalogSyncer):
         'trashed': False,
     }
     serializer = DocumentSerializer
+
+    def __init__(self, query=None, with_custom_properties=False):
+        super(DocumentSyncer, self).__init__(query)
+        self.serializer.with_custom_properties = with_custom_properties
 
 
 class CommitteePeriodSerializer(CatalogItemSerializer):

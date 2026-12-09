@@ -34,8 +34,12 @@ logger = logging.getLogger('opengever.exportng')
 
 class Syncer(object):
 
-    def __init__(self, path=None, create_task_pdfs=False):
+    def __init__(self, path=None, create_task_pdfs=False,
+                 with_dossier_custom_properties=False,
+                 with_document_custom_properties=False):
         self.create_task_pdfs = create_task_pdfs
+        self.with_dossier_custom_properties = with_dossier_custom_properties
+        self.with_document_custom_properties = with_document_custom_properties
         self.query = {}
         if path is not None:
             self.query['path'] = {'query': path, 'depth': -1}
@@ -71,10 +75,16 @@ class Syncer(object):
         UserSyncer(engine, metadata).sync()
         GroupSyncer(engine, metadata).sync()
         FileplanEntrySyncer(self.query).sync()
-        DossierSyncer(self.query).sync()
-        SubdossierSyncer(self.query).sync()
+        DossierSyncer(
+            self.query,
+            with_custom_properties=self.with_dossier_custom_properties).sync()
+        SubdossierSyncer(
+            self.query,
+            with_custom_properties=self.with_dossier_custom_properties).sync()
         TaskSyncer(self.query, create_task_pdfs=self.create_task_pdfs).sync()
-        DocumentSyncer(self.query).sync()
+        DocumentSyncer(
+            self.query,
+            with_custom_properties=self.with_document_custom_properties).sync()
         CommitteePeriodSyncer(self.query).sync()
         CommitteeSyncer(engine, metadata).sync()
         CommitteeMemberSyncer(engine, metadata).sync()
