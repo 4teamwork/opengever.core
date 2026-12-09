@@ -366,7 +366,7 @@ class TestMove(IntegrationTestCase):
         self.assertTrue(ILockable(mail).locked())
 
         handler = MoveObjectsTask()
-        handler.execute(tasks[0], lambda data: None)
+        handler.execute(tasks[0], lambda data, processed=None, total=None: None)
 
         # Both objects are unlocked once the task has executed.
         self.assertFalse(ILockable(document).locked())
