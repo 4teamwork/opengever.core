@@ -59,3 +59,15 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-ti-4257-fix-clipboard-size-limit.md`
   summary: `@move` resolves every raw `source` entry (traversal/catalog lookup) before applying MAX_MOVE_ITEMS, so a huge source list still causes unbounded lookups.
   evidence: opengever/api/move.py resolution loop runs before the limit check; pre-existing (no cap at all before TI-4257). A cheap pre-check on len(source) (e.g. a multiple of the limit) would bound it without breaking duplicate handling.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-ti-4290-fix-security-reindex.md`
+  summary: Repair security indexes left stale by earlier reindex-object-security task runs.
+  evidence: Medium. Installations that had background tasks enabled keep stale subobject indexes until their security changes again.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-ti-4290-fix-security-reindex.md`
+  summary: With background tasks disabled, ftw.solr still stops early if the object's deferred reindex was flushed before reindexObjectSecurity() ran.
+  evidence: Medium. recursive_index_security only recurses when the object itself is outdated; behaviour predates background tasks.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-ti-4290-fix-security-reindex.md`
+  summary: Commit the reindex-object-security walk in checkpoints.
+  evidence: Unverified medium: the whole subtree is walked in one transaction, so conflicts may exhaust the 3 retries. A run on a large subtree under concurrent edits would settle it.

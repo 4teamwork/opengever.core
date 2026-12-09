@@ -3,6 +3,7 @@ from opengever.base.monkey.patching import MonkeyPatch
 from opengever.bgtasks.model import BackgroundTask
 from opengever.bgtasks.model import TASK_STATUS_PENDING
 from opengever.bgtasks.reindex_object_security import TASK_TYPE
+from opengever.bgtasks.task import is_background_tasks_enabled
 from opengever.bgtasks.task import queue_task
 from plone import api
 import json
@@ -19,7 +20,7 @@ class PatchCMFCatalogAwareReindexObjectSecurity(MonkeyPatch):
 
     Captures whatever implementation is currently on the method at patch time
     (typically ftw.solr's recursive_index_security version) and stores it as
-    the original for the task handler to call out-of-band.
+    the original, which is used synchronously if no task can be enqueued.
     """
 
     def __call__(self):
@@ -39,6 +40,11 @@ class PatchCMFCatalogAwareReindexObjectSecurity(MonkeyPatch):
             if IDisableCatalogIndexing.providedBy(getRequest()):
                 return
 
+            # Must happen before any catalog search: searching flushes the
+            # deferred indexing queue, which makes the original stop early.
+            if not is_background_tasks_enabled():
+                return _original_reindex_object_security(self, skip_self=skip_self)
+
             try:
                 uid = self.UID()
             except TypeError:
@@ -46,13 +52,13 @@ class PatchCMFCatalogAwareReindexObjectSecurity(MonkeyPatch):
             if not uid:
                 return _original_reindex_object_security(self, skip_self=skip_self)
 
+            admin_unit = get_current_admin_unit()
+            if admin_unit is None:
+                return _original_reindex_object_security(self, skip_self=skip_self)
+
             catalog = api.portal.get_tool('portal_catalog')
             results = catalog.unrestrictedSearchResults(UID=uid)
             if not results:
-                return _original_reindex_object_security(self, skip_self=skip_self)
-
-            admin_unit = get_current_admin_unit()
-            if admin_unit is None:
                 return _original_reindex_object_security(self, skip_self=skip_self)
 
             admin_unit_id = admin_unit.unit_id
