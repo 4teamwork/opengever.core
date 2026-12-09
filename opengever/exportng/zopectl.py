@@ -30,6 +30,11 @@ def exportng(app, args):
         default=None,
     )
     parser.add_argument(
+        '--create-task-pdfs',
+        help='Create a PDF for each task, in a subdossier "Aufgaben"',
+        action='store_true',
+    )
+    parser.add_argument(
         '--path', '-p',
         help='Restrict export to the given path',
         action='append',
@@ -55,7 +60,7 @@ def exportng(app, args):
 
     site_path = '/'.join(site.getPhysicalPath())
     path = [os.path.join(site_path, p.lstrip('/')) for p in options.path]
-    syncer = Syncer(path=path)
+    syncer = Syncer(path=path, create_task_pdfs=options.create_task_pdfs)
     syncer.create_tables()
     with elevated_privileges(user_id='zopemaster'):
         syncer.sync()

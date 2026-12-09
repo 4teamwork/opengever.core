@@ -2,7 +2,9 @@
 from datetime import datetime
 from mock import patch
 from opengever.exportng.tests.base import SyncerTestMixin
+from opengever.exportng.tests.layer import EXPORTNG_DB_INTEGRATION_TESTING
 from opengever.testing import IntegrationTestCase
+import os
 import shutil
 import tempfile
 
@@ -83,6 +85,10 @@ class TestTaskSyncer(SyncerTestMixin, IntegrationTestCase):
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
+
+    def new_syncer(self):
+        from opengever.exportng import catalog
+        return catalog.TaskSyncer(create_task_pdfs=True)
 
     def row_key(self, row):
         return (row['objexternalkey'], row['objectid'])
@@ -208,3 +214,58 @@ class TestTaskSyncer(SyncerTestMixin, IntegrationTestCase):
 
     def object_to_delete(self):
         return self.inactive_task
+
+
+class TestTaskSyncerWithoutPDFs(IntegrationTestCase):
+    """By default no task PDFs and no subdossiers are created."""
+
+    layer = EXPORTNG_DB_INTEGRATION_TESTING
+
+    def setUp(self):
+        super(TestTaskSyncerWithoutPDFs, self).setUp()
+        self.login(self.manager)
+        self.meeting_subtask.task_type = 'correction'
+        from opengever.exportng import catalog
+        from opengever.exportng.db import metadata
+        from opengever.exportng.sync import Syncer
+        catalog.tasks_by_dossier.clear()
+        metadata.drop_all()
+        metadata.clear()
+        Syncer().create_tables()
+        self.metadata = metadata
+        self.data_dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.data_dir)
+        patcher = patch.object(
+            catalog, 'get_data_dir', return_value=self.data_dir)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def rows(self, tablename):
+        from opengever.exportng.db import engine
+        table = self.metadata.tables[tablename]
+        with engine.connect() as conn:
+            return [dict(row.items())
+                    for row in conn.execute(table.select()).fetchall()]
+
+    def test_no_pdfs_documents_or_subdossiers_are_exported(self):
+        from opengever.exportng import catalog
+        with patch.object(catalog, 'TaskPDFView') as pdf_view:
+            catalog.TaskSyncer().sync()
+
+        self.assertFalse(pdf_view.called)
+        self.assertEqual([], os.listdir(self.data_dir))
+        self.assertEqual([], self.rows('subdossiers'))
+        self.assertEqual([], self.rows('documents'))
+        self.assertEqual([], self.rows('document_versions'))
+
+    def test_workflows_are_exported_for_task_documents_only(self):
+        from opengever.exportng import catalog
+        catalog.TaskSyncer().sync()
+
+        rows = self.rows('workflows')
+        self.assertTrue(rows)
+        self.assertFalse(
+            [row for row in rows if row['objectid'].endswith('-doc')])
+        self.assertIn(
+            (self.task.UID(), self.document.UID()),
+            [(row['objexternalkey'], row['objectid']) for row in rows])

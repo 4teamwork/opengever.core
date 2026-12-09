@@ -34,7 +34,8 @@ logger = logging.getLogger('opengever.exportng')
 
 class Syncer(object):
 
-    def __init__(self, path=None):
+    def __init__(self, path=None, create_task_pdfs=False):
+        self.create_task_pdfs = create_task_pdfs
         self.query = {}
         if path is not None:
             self.query['path'] = {'query': path, 'depth': -1}
@@ -72,7 +73,7 @@ class Syncer(object):
         FileplanEntrySyncer(self.query).sync()
         DossierSyncer(self.query).sync()
         SubdossierSyncer(self.query).sync()
-        TaskSyncer(self.query).sync()
+        TaskSyncer(self.query, create_task_pdfs=self.create_task_pdfs).sync()
         DocumentSyncer(self.query).sync()
         CommitteePeriodSyncer(self.query).sync()
         CommitteeSyncer(engine, metadata).sync()

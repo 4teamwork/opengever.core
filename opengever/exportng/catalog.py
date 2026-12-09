@@ -870,9 +870,15 @@ class TaskSerializer(CatalogItemSerializer):
         'task-state-tested-and-closed': 'COMPLETED',
     }
 
+    # Whether to create a PDF and a subdossier for the tasks. Set by the
+    # `TaskSyncer`.
+    create_task_pdfs = False
+
     def ignore(self):
         if self.obj.get_is_subtask():
             return True
+        if not self.create_task_pdfs:
+            return False
         self.uid = self.obj.UID()
         self.pdf_filename = '{}.pdf'.format(self.uid)
         self.pdf_path = os.path.join(self.base_path, self.pdf_filename)
@@ -973,10 +979,13 @@ class TaskSerializer(CatalogItemSerializer):
         docs = self.obj.task_documents()
         del data['objectid']
         objectids = [doc.UID() for doc in docs]
-        objectids.append('{}-doc'.format(self.obj.UID()))
+        if self.create_task_pdfs:
+            objectids.append('{}-doc'.format(self.obj.UID()))
         return [dict(objectid=objectid, **data) for objectid in objectids]
 
     def documents_data(self):
+        if not self.create_task_pdfs:
+            return []
         return [{
             'objexternalkey': '{}-doc'.format(self.obj.UID()),
             'objprimaryrelated': '{}-tasks'.format(self.dossier.UID()),
@@ -989,6 +998,8 @@ class TaskSerializer(CatalogItemSerializer):
         }]
 
     def document_versions_data(self):
+        if not self.create_task_pdfs:
+            return []
         return [{
             'objexternalkey': '{}-doc'.format(self.obj.UID()),
             'version': 0,
@@ -1001,7 +1012,7 @@ class TaskSerializer(CatalogItemSerializer):
         }]
 
     def subdossiers_data(self):
-        if self.create_subdossier:
+        if self.create_task_pdfs and self.create_subdossier:
             return [{
                 'objexternalkey': '{}-tasks'.format(self.dossier.UID()),
                 'objprimaryrelated': self.dossier.UID(),
@@ -1029,6 +1040,11 @@ class TaskSyncer(CatalogSyncer):
     serializer = TaskSerializer
     sql_secondary_key = 'objectid'
 
+    def __init__(self, query=None, create_task_pdfs=False):
+        super(TaskSyncer, self).__init__(query)
+        self.serializer.create_task_pdfs = create_task_pdfs
+
     def add_objects(self, added):
-        self.serializer.base_path = get_data_dir('tasks')
+        if self.serializer.create_task_pdfs:
+            self.serializer.base_path = get_data_dir('tasks')
         super(TaskSyncer, self).add_objects(added)
