@@ -1,1 +1,0 @@
-Fix permissions of subobjects being left outdated after a security change. [TI-4290]

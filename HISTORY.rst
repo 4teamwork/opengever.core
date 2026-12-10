@@ -10,6 +10,21 @@ Versions are of the form MAJOR.MINOR.PATCH. Each MINOR release (MAJOR.MINOR.0) i
 
 .. towncrier release notes start
 
+2026.6.4 (2026-12-10)
+---------------------
+
+Bug fixes:
+
+
+- Fix permissions of subobjects being left outdated after a security change. [TI-4290] [TI-4290]
+
+
+Other changes:
+
+
+- Move objects of a background move task in one transaction per object, so progress is kept and resumed after a failure. [TI-4290]
+
+
 2026.6.3 (2026-12-03)
 ---------------------
 
