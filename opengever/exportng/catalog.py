@@ -39,7 +39,7 @@ SYSTEM_COLUMNS = ('_modified_at', '_deleted', '_imported_at', '_objaddress',
                   '_uploaded_at')
 BLOB_VERSION_KEY = 'CloneNamedFileBlobs/opengever.document.document.IDocumentSchema.file'
 CACHE = {}
-SQL_CHUNK_SIZE = 5000
+CHUNK_SIZE = 100
 VERSIONS_TABLE = 'document_versions'
 VERSIONS_MAPPING = [
     Attribute('UID', 'objexternalkey', 'varchar'),
@@ -278,18 +278,50 @@ class CatalogSyncer(object):
         self.update_objects(modified)
         self.delete_objects(deleted)
 
-    def add_objects(self, added):
+    def process_in_chunks(self, keys, process_chunk, label):
+        """Call `process_chunk` with chunks of `keys`, one after the other.
+
+        Each chunk is serialized and written to the database before the next
+        one is processed. A failing chunk is logged and skipped: its objects
+        are detected again by the next sync.
+        """
         total_time = timer()
         lap_time = timer()
+        keys = sorted(keys)
+        total = len(keys)
         counter = 0
+        failed = 0
+        logger.info('%s %s %s...', label, total, self.table)
+        for chunk in chunks(keys, CHUNK_SIZE):
+            try:
+                process_chunk(chunk)
+            except Exception:
+                failed += len(chunk)
+                logger.exception(
+                    'Failed to process a chunk of %d %s, skipping it.',
+                    len(chunk), self.table)
+            counter += len(chunk)
+            logger.info(
+                '%d of %d items processed (%.2f %%), last batch in %s',
+                counter, total, 100 * float(counter) / total, next(lap_time),
+            )
+            garbage_collect(self.site)
+        logger.info('Processed %d items in %s.', counter, next(total_time))
+        if failed:
+            logger.error(
+                '%d of %d %s could not be processed.', failed, total, self.table)
+        return total - failed
 
+    def add_objects(self, added):
+        processed = self.process_in_chunks(added, self.add_chunk, 'Adding')
+        logger.info('Added %s: %s', self.table, processed)
+
+    def add_chunk(self, keys):
         inserts = []
         additional_inserts = {}
         for tablename in self.additional_tables:
             additional_inserts[tablename] = []
-        added_len = len(added)
-        logger.info('Adding %s %s...', added_len, self.table)
-        for key in added:
+        for key in keys:
             item = self.catalog_items[key]
             serializer = self.serializer(item)
             if serializer.ignore():
@@ -300,40 +332,24 @@ class CatalogSyncer(object):
                 inserts.append(serializer.data())
             for table in self.additional_tables:
                 getter = getattr(serializer, '{}_data'.format(table))
-                additional_inserts.setdefault(table, []).extend(getter())
-            counter += 1
-            if counter % 100 == 0:
-                logger.info(
-                    '%d of %d items processed (%.2f %%), last batch in %s',
-                    counter, added_len, 100 * float(counter) / added_len, next(lap_time),
-                )
-                garbage_collect(self.site)
-        logger.info('Processed %d items in %s.', counter, next(total_time))
+                additional_inserts[table].extend(getter())
 
-        if inserts:
-            table = metadata.tables[self.table]
-            with engine.connect() as conn:
-                for chunk in chunks(inserts, SQL_CHUNK_SIZE):
-                    conn.execute(table.insert(), chunk)
-        logger.info('Added %s: %s', self.table, len(added))
-
-        for tablename in self.additional_tables:
-            table = metadata.tables[tablename]
-            with engine.connect() as conn:
-                for chunk in chunks(additional_inserts[tablename], SQL_CHUNK_SIZE):
-                    conn.execute(table.insert(), chunk)
-            logger.info('Added %s: %s', table, len(additional_inserts[tablename]))
+        with engine.begin() as conn:
+            if inserts:
+                conn.execute(metadata.tables[self.table].insert(), inserts)
+            for tablename, rows in additional_inserts.items():
+                if rows:
+                    conn.execute(metadata.tables[tablename].insert(), rows)
 
     def update_objects(self, modified):
-        total_time = timer()
-        lap_time = timer()
-        counter = 0
+        processed = self.process_in_chunks(
+            modified, self.update_chunk, 'Modifying')
+        logger.info('Updated %s: %s', self.table, processed)
 
+    def update_chunk(self, keys):
         updates = []
         additional = {}
-        modified_len = len(modified)
-        logger.info('Modifying %s %s...', modified_len, self.table)
-        for key in modified:
+        for key in keys:
             item = self.catalog_items[key]
             serializer = self.serializer(item)
             if serializer.has_many:
@@ -350,28 +366,22 @@ class CatalogSyncer(object):
                 parent_uid = serializer.parent.UID() if serializer.parent else None
                 additional.setdefault(tablename, []).append(
                     (key, parent_uid, getter()))
-            counter += 1
-            if counter % 100 == 0:
-                logger.info(
-                    '%d of %d items processed (%.2f %%), last batch in %s',
-                    counter, modified_len, 100 * float(counter) / modified_len, next(lap_time),
-                )
-                garbage_collect(self.site)
-        logger.info('Processed %d items in %s.', counter, next(total_time))
+
+        # The additional tables are written first: the main rows carry the
+        # modification date used to detect modified objects, so they must only
+        # be updated once everything else has been written.
+        for tablename, entries in additional.items():
+            self.update_additional(tablename, entries)
 
         if updates:
             table = metadata.tables[self.table]
-            with engine.connect() as conn:
-                condition = getattr(table.c, self.sql_key) == bindparam('b_key')
-                if self.sql_secondary_key:
-                    condition = and_(
-                        condition,
-                        getattr(table.c, self.sql_secondary_key) == bindparam('b_secondary_key'))
+            condition = getattr(table.c, self.sql_key) == bindparam('b_key')
+            if self.sql_secondary_key:
+                condition = and_(
+                    condition,
+                    getattr(table.c, self.sql_secondary_key) == bindparam('b_secondary_key'))
+            with engine.begin() as conn:
                 conn.execute(table.update().where(condition), updates)
-        logger.info('Updated %s: %s', self.table, len(modified))
-
-        for tablename, entries in additional.items():
-            self.update_additional(tablename, entries)
 
     def update_additional(self, tablename, entries):
         """Replace the rows of the modified objects, if they changed."""
@@ -431,39 +441,24 @@ class CatalogSyncer(object):
         logger.info('Updated %s: %s', tablename, changed)
 
     def delete_objects(self, deleted):
-        total_time = timer()
-        lap_time = timer()
-        counter = 0
+        processed = self.process_in_chunks(
+            deleted, self.delete_chunk, 'Deleting')
+        logger.info('Deleted %s: %s', self.table, processed)
 
-        deletes = []
-        deleted_len = len(deleted)
-        logger.info('Deleting %s %s...', deleted_len, self.table)
-        for key in deleted:
-            deletes.append({'b_key': key, '_deleted': True})
-            counter += 1
-            if counter % 100 == 0:
-                logger.info(
-                    '%d of %d items processed (%.2f %%), last batch in %s',
-                    counter, deleted_len, 100 * float(counter) / deleted_len, next(lap_time),
-                )
-        logger.info('Processed %d items in %s.', counter, next(total_time))
-
-        if deletes:
-            table = metadata.tables[self.table]
-            with engine.connect() as conn:
-                conn.execute(table.update().where(
-                    getattr(table.c, self.sql_key) == bindparam('b_key')), deletes)
-        logger.info('Deleted %s: %s', self.table, len(deleted))
-
-        if deleted:
+    def delete_chunk(self, keys):
+        # One transaction: the main rows are used to detect deleted objects,
+        # so they must not be flagged without the additional tables.
+        with engine.begin() as conn:
             for tablename, scope in self.additional_scopes.items():
                 table = metadata.tables[tablename]
-                with engine.connect() as conn:
-                    for chunk in chunks(list(deleted), 500):
-                        conn.execute(table.update().where(or_(*[
-                            scope(table, key) for key in chunk])).values(
-                                _deleted=True))
-                logger.info('Deleted %s of %s', tablename, self.table)
+                conn.execute(table.update().where(or_(*[
+                    scope(table, key) for key in keys])).values(
+                        _deleted=True))
+            table = metadata.tables[self.table]
+            conn.execute(
+                table.update().where(
+                    getattr(table.c, self.sql_key) == bindparam('b_key')),
+                [{'b_key': key, '_deleted': True} for key in keys])
 
 
 class FileplanEntrySerializer(CatalogItemSerializer):
