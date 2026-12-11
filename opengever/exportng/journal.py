@@ -138,12 +138,16 @@ def get_manual_journal_entries_from_dossier(obj):
         for entry in journal_entries:
             action_type = entry.get("action", {}).get("type")
             if action_type == "manually-journal-entry":
+                comments = entry.get("comments", "")
+                # Some comments are stored as unicode, some as byte strings
+                if isinstance(comments, str):
+                    comments = comments.decode("utf8")
                 res.append(
                     {
                         "objexternalkey": obj.UID(),
                         "user": userid_to_email(entry["actor"]),
                         "date": entry["time"].asdatetime().replace(tzinfo=None),
-                        "remark": html2text(entry["comments"]),
+                        "remark": html2text(comments),
                         "event": REMAKRS_EVENT_MAPPING.get(
                             entry.get("action", {}).get("category")
                         ),
