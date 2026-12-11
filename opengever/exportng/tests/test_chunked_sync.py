@@ -1,8 +1,6 @@
 # -*- coding: utf-8 -*-
-from opengever.exportng import catalog
 from opengever.exportng.tests.layer import EXPORTNG_DB_INTEGRATION_TESTING
 from opengever.testing import IntegrationTestCase
-from sqlalchemy.sql.expression import false
 from sqlalchemy.sql.expression import true
 
 
@@ -22,6 +20,7 @@ class TestChunkedSync(IntegrationTestCase):
         self.login(self.manager)
 
     def new_syncer(self):
+        from opengever.exportng import catalog
         return catalog.FileplanEntrySyncer()
 
     def sync(self):
@@ -35,6 +34,7 @@ class TestChunkedSync(IntegrationTestCase):
                     for row in conn.execute(table.select()).fetchall()}
 
     def fail_on(self, failing_uid):
+        from opengever.exportng import catalog
         original = catalog.FileplanEntrySerializer.data
 
         def data(serializer):
@@ -48,10 +48,11 @@ class TestChunkedSync(IntegrationTestCase):
                    if not row['_deleted'])
 
     def test_chunks_before_a_failing_one_are_written_and_sync_resumes(self):
+        from opengever.exportng import catalog
+        from opengever.exportng.db import engine
         self.sync()
         all_uids = self.active_uids()
         self.assertGreater(len(all_uids), 1)
-        from opengever.exportng.db import engine
         table = self.metadata.tables['fileplanentries']
         with engine.begin() as conn:
             conn.execute(table.delete())
@@ -76,6 +77,7 @@ class TestChunkedSync(IntegrationTestCase):
             catalog.CHUNK_SIZE = original_size
 
     def test_failing_update_chunk_does_not_prevent_other_updates(self):
+        from opengever.exportng import catalog
         self.sync()
         uids = sorted(self.active_uids())
         old_titles = {k: r['fcstitle'] for k, r in self.fetch_rows().items()}
@@ -103,8 +105,9 @@ class TestChunkedSync(IntegrationTestCase):
             self.assertEqual({u'de': u'Updated'}, rows[uid]['fcstitle'])
 
     def test_deleting_flags_objects_chunk_wise(self):
-        self.sync()
+        from opengever.exportng import catalog
         from opengever.exportng.db import engine
+        self.sync()
         table = self.metadata.tables['fileplanentries']
         uids = sorted(self.active_uids())
         original_size = catalog.CHUNK_SIZE
