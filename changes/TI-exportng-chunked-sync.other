@@ -1,0 +1,1 @@
+Write the exportng catalog sync chunk by chunk, so progress is kept and failing chunks are skipped.
