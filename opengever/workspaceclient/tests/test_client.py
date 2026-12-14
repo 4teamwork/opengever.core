@@ -4,9 +4,11 @@ from opengever.workspaceclient.client import WorkspaceClient
 from opengever.workspaceclient.exceptions import WorkspaceClientFeatureNotEnabled
 from opengever.workspaceclient.exceptions import WorkspaceURLMissing
 from opengever.workspaceclient.interfaces import ILinkedDocuments
+from opengever.workspaceclient.session import FILE_TRANSFER_TIMEOUT
 from opengever.workspaceclient.tests import FunctionalWorkspaceClientTestCase
 from plone import api
 from zExceptions import Unauthorized
+import requests_mock
 import transaction
 
 
@@ -92,6 +94,18 @@ class TestWorkspaceClient(FunctionalWorkspaceClientTestCase):
         with self.workspace_client_env() as client:
             url = client.lookup_url_by_uid(self.workspace.UID())
             self.assertEqual(self.workspace.absolute_url(), url)
+
+    def test_upload_document_copy_uses_file_transfer_timeout(self):
+        filepath = assets.path_to_asset('vertragsentwurf.docx')
+        with self.workspace_client_env() as client:
+            with requests_mock.Mocker(real_http=True) as mocker:
+                mocker.post(self.workspace.absolute_url() + '/@upload-document-copy',
+                            json={})
+                client.upload_document_copy(
+                    self.workspace.absolute_url(), open(filepath, 'r'),
+                    'application/octet-stream', 'vertragsentwurf.docx', {}, 'UID-1234')
+
+        self.assertEqual(FILE_TRANSFER_TIMEOUT, mocker.last_request.timeout)
 
     def test_upload_document_copy(self):
         with self.workspace_client_env() as client:

@@ -2,6 +2,7 @@ from opengever.workspace import DEACTIVATE_WORKSPACE_TRANSITION
 from opengever.workspaceclient import is_workspace_client_feature_available
 from opengever.workspaceclient.exceptions import WorkspaceClientFeatureNotEnabled
 from opengever.workspaceclient.exceptions import WorkspaceURLMissing
+from opengever.workspaceclient.session import FILE_TRANSFER_TIMEOUT
 from opengever.workspaceclient.session import WorkspaceSession
 from plone import api
 from zExceptions import Unauthorized
@@ -162,7 +163,8 @@ class WorkspaceClient(object):
             data={
                 'document_metadata': json.dumps(document_metadata),
                 'gever_document_uid': gever_document_uid,
-            }
+            },
+            timeout=FILE_TRANSFER_TIMEOUT,
         )
         return response
 

@@ -3,6 +3,7 @@ from ftw.builder import Builder
 from ftw.builder import create
 from ftw.tokenauth.pas.storage import CredentialStorage
 from opengever.workspaceclient.session import GEVER_VERSION
+from opengever.workspaceclient.session import REQUEST_TIMEOUT
 from opengever.workspaceclient.session import WorkspaceSession
 from opengever.workspaceclient.tests import FunctionalWorkspaceClientTestCase
 from plone import api
@@ -125,6 +126,23 @@ class TestWorkspaceSessionManager(FunctionalWorkspaceClientTestCase):
                 session.request.get('/').json()
 
             self.assertEqual(401, cm.exception.response.status_code)
+
+    def test_default_timeout_can_be_overridden(self):
+        create(Builder('workspace_token_auth_app')
+               .issuer(self.service_user)
+               .uri(self.portal.absolute_url()))
+        transaction.commit()
+
+        session = WorkspaceSession(self.portal.absolute_url(), TEST_USER_ID)
+
+        with requests_mock.Mocker() as mocker:
+            mocker.get(self.portal.absolute_url(), json={})
+            session.request.get('/')
+            session.request.get('/', timeout=(1, 2))
+
+        self.assertEqual(
+            [REQUEST_TIMEOUT, (1, 2)],
+            [request.timeout for request in mocker.request_history])
 
     def test_error_when_key_invalid(self):
         create(Builder('workspace_token_auth_app')

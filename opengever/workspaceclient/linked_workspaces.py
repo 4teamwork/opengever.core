@@ -22,6 +22,7 @@ from opengever.workspaceclient.exceptions import WorkspaceNotLinked
 from opengever.workspaceclient.interfaces import ILinkedDocuments
 from opengever.workspaceclient.interfaces import ILinkedToWorkspace
 from opengever.workspaceclient.interfaces import ILinkedWorkspaces
+from opengever.workspaceclient.session import FILE_TRANSFER_TIMEOUT
 from opengever.workspaceclient.storage import LinkedWorkspacesStorage
 from plone import api
 from plone.dexterity.utils import iterSchemata
@@ -341,21 +342,25 @@ class LinkedWorkspaces(object):
         document_repr = self.client.get(url_or_path=document_url)
 
         if document_repr.get('archival_file'):
-            data = self.client.request.get(document_repr['archival_file']['download'])
+            data = self.client.request.get(
+                document_repr['archival_file']['download'], timeout=FILE_TRANSFER_TIMEOUT)
             document_repr['archival_file']['data'] = data.content
         if document_repr.get('file'):
-            data = self.client.request.get(document_repr['file']['download'])
+            data = self.client.request.get(
+                document_repr['file']['download'], timeout=FILE_TRANSFER_TIMEOUT)
             document_repr['file']['data'] = data.content
         elif document_repr.get('original_message'):
             # The deserializer will copy the file in message back to
             # original_message and transform it back to an eml and store it
             # in message. Writing the original_message directly would require
             # manager permissions.
-            data = self.client.request.get(document_repr['original_message']['download'])
+            data = self.client.request.get(
+                document_repr['original_message']['download'], timeout=FILE_TRANSFER_TIMEOUT)
             document_repr['message'] = document_repr.pop('original_message')
             document_repr['message']['data'] = data.content
         elif document_repr.get('message'):
-            data = self.client.request.get(document_repr['message']['download'])
+            data = self.client.request.get(
+                document_repr['message']['download'], timeout=FILE_TRANSFER_TIMEOUT)
             document_repr['message']['data'] = data.content
 
         # We should avoid setting the id ourselves, can lead to conflicts
