@@ -131,7 +131,7 @@ def get_journal_entries_from_dossier(obj):
     return res
 
 
-def get_manual_journal_entries_from_dossier(obj):
+def get_manual_journal_entries_from_dossier(obj, raw=False):
     res = []
     if IAnnotationsJournalizable.providedBy(obj):
         journal_entries = JournalManager(obj).list()
@@ -147,7 +147,7 @@ def get_manual_journal_entries_from_dossier(obj):
                         "objexternalkey": obj.UID(),
                         "user": userid_to_email(entry["actor"]),
                         "date": entry["time"].asdatetime().replace(tzinfo=None),
-                        "remark": html2text(comments),
+                        "remark": comments if raw else html2text(comments),
                         "event": REMAKRS_EVENT_MAPPING.get(
                             entry.get("action", {}).get("category")
                         ),

@@ -36,10 +36,12 @@ class Syncer(object):
 
     def __init__(self, path=None, create_task_pdfs=False,
                  with_dossier_custom_properties=False,
-                 with_document_custom_properties=False):
+                 with_document_custom_properties=False,
+                 with_raw_journal_entries=False):
         self.create_task_pdfs = create_task_pdfs
         self.with_dossier_custom_properties = with_dossier_custom_properties
         self.with_document_custom_properties = with_document_custom_properties
+        self.with_raw_journal_entries = with_raw_journal_entries
         self.query = {}
         if path is not None:
             self.query['path'] = {'query': path, 'depth': -1}
@@ -77,10 +79,12 @@ class Syncer(object):
         FileplanEntrySyncer(self.query).sync()
         DossierSyncer(
             self.query,
-            with_custom_properties=self.with_dossier_custom_properties).sync()
+            with_custom_properties=self.with_dossier_custom_properties,
+            with_raw_journal_entries=self.with_raw_journal_entries).sync()
         SubdossierSyncer(
             self.query,
-            with_custom_properties=self.with_dossier_custom_properties).sync()
+            with_custom_properties=self.with_dossier_custom_properties,
+            with_raw_journal_entries=self.with_raw_journal_entries).sync()
         TaskSyncer(self.query, create_task_pdfs=self.create_task_pdfs).sync()
         DocumentSyncer(
             self.query,

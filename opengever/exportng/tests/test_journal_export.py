@@ -51,6 +51,11 @@ class JournalExportTestCase(IntegrationTestCase):
         with freeze(at):
             DossierSyncer().sync()
 
+    def sync_dossiers_raw(self, at):
+        from opengever.exportng.catalog import DossierSyncer
+        with freeze(at):
+            DossierSyncer(with_raw_journal_entries=True).sync()
+
     def sync_documents(self, at):
         from opengever.exportng.catalog import DocumentSyncer
         with freeze(at):
@@ -180,6 +185,19 @@ class TestDossierJournalExport(JournalExportTestCase):
                 category=u'Telefongespr\xe4ch',
                 time=datetime(2026, 5, 20, 9, 15),
                 references=[self.document.UID()])],
+            self.remarks(self.uid))
+
+    def test_raw_journal_entries_are_not_converted_to_text(self):
+        self.add_remark(
+            self.target, u'<p>Hello <b>World</b></p>',
+            time=DateTime('2026/05/20 09:15:00 GMT+0'))
+
+        self.sync_dossiers_raw(SYNC_1)
+
+        self.assertEqual(
+            [self.remark_row(
+                self.uid, u'<p>Hello <b>World</b></p>',
+                time=datetime(2026, 5, 20, 9, 15))],
             self.remarks(self.uid))
 
     def test_consecutive_sync_without_changes_changes_nothing(self):

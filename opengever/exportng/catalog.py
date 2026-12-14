@@ -505,6 +505,7 @@ class FileplanEntrySyncer(CatalogSyncer):
 class DossierSerializer(CatalogItemSerializer):
 
     with_custom_properties = False
+    with_raw_journal_entries = False
 
     mapping = [
         Attribute('UID', 'objexternalkey', 'varchar'),
@@ -591,7 +592,8 @@ class DossierSerializer(CatalogItemSerializer):
         return get_journal_entries_from_dossier(self.obj)
 
     def remarks_data(self):
-        return get_manual_journal_entries_from_dossier(self.obj)
+        return get_manual_journal_entries_from_dossier(
+            self.obj, raw=self.with_raw_journal_entries)
 
     def protected(self):
         return getattr(self.obj, '__ac_local_roles_block__', False)
@@ -619,9 +621,11 @@ class DossierSyncer(CatalogSyncer):
     }
     serializer = DossierSerializer
 
-    def __init__(self, query=None, with_custom_properties=False):
+    def __init__(self, query=None, with_custom_properties=False,
+                 with_raw_journal_entries=False):
         super(DossierSyncer, self).__init__(query)
         self.serializer.with_custom_properties = with_custom_properties
+        self.serializer.with_raw_journal_entries = with_raw_journal_entries
 
 
 class SubdossierSyncer(DossierSyncer):

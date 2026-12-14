@@ -50,6 +50,12 @@ def exportng(app, args):
         action='store_true',
     )
     parser.add_argument(
+        '--with-raw-journal-entries',
+        help='Export the comments of manual journal entries as is, without '
+             'converting them from HTML to text',
+        action='store_true',
+    )
+    parser.add_argument(
         '--path', '-p',
         help='Restrict export to the given path',
         action='append',
@@ -84,6 +90,7 @@ def exportng(app, args):
         with_document_custom_properties=(
             options.with_custom_properties
             or options.with_document_custom_properties),
+        with_raw_journal_entries=options.with_raw_journal_entries,
     )
     syncer.create_tables()
     with elevated_privileges(user_id='zopemaster'):
