@@ -276,6 +276,7 @@ redis==3.5.3
 repoze.catalog==0.8.3
 repoze.xmliter==0.6
 requests==2.27.1
+requests_toolbelt==1.0.0
 RestrictedPython==3.6.0
 rfc6266==0.0.4
 roman==1.4.0
