@@ -12,6 +12,7 @@ from plone.restapi.deserializer.dxfields import NamedFieldDeserializer
 from plone.restapi.interfaces import IFieldDeserializer
 from plone.restapi.services.content.tus import TUSUpload
 from pytz import utc
+from tempfile import _TemporaryFileWrapper
 from zope.component import adapter
 from zope.interface import implementer
 from zope.publisher.interfaces.browser import IBrowserRequest
@@ -91,9 +92,10 @@ def reject_year_before_1900(value):
 
 
 class TUSUploadNamedField(object):
-    """Lightweight named file field used during TUS uploads instead of the
-    original INamedField, to avoid loading the entire file content into RAM
-    during field level validations.
+    """Lightweight named file field used instead of the original INamedField
+    when the file data is streamed (TUS uploads or a temporary file as data), to
+    avoid loading the entire file content into RAM during field level
+    validations.
     """
 
     def __init__(self, original_field):
@@ -110,13 +112,21 @@ class TUSUploadNamedField(object):
 @implementer(IFieldDeserializer)
 @adapter(INamedField, IDexterityContent, IOpengeverBaseLayer)
 class GeverNamedFieldDeserializer(NamedFieldDeserializer):
-    """For TUS uploads, replaces self.field with a TUSUploadNamedField before
-    delegating to the parent. The parent's self.field.validate(value) call then
-    hits TUSUploadNamedField.validate(), which only checks the required
+    """For TUS uploads and for dicts whose data is a temporary file (as
+    returned by WorkspaceClient.download_to_tempfile when retrieving a
+    document from a linked workspace), replaces
+    self.field with a TUSUploadNamedField before delegating to the parent.
+    The parent's self.field.validate(value) call then hits
+    TUSUploadNamedField.validate(), which only checks the required
     constraint without loading the blob content into RAM.
     """
 
     def __call__(self, value):
-        if isinstance(value, TUSUpload):
+        if isinstance(value, TUSUpload) or self._has_tempfile_data(value):
             self.field = TUSUploadNamedField(self.field)
         return super(GeverNamedFieldDeserializer, self).__call__(value)
+
+    @staticmethod
+    def _has_tempfile_data(value):
+        return (isinstance(value, dict)
+                and isinstance(value.get('data'), _TemporaryFileWrapper))
