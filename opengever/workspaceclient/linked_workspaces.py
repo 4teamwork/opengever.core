@@ -340,23 +340,24 @@ class LinkedWorkspaces(object):
         document_url = document.get("@id")
         document_repr = self.client.get(url_or_path=document_url)
 
+        download = self.client.download_to_tempfile
         if document_repr.get('archival_file'):
-            data = self.client.request.get(document_repr['archival_file']['download'])
-            document_repr['archival_file']['data'] = data.content
+            document_repr['archival_file']['data'] = download(
+                document_repr['archival_file']['download'])
         if document_repr.get('file'):
-            data = self.client.request.get(document_repr['file']['download'])
-            document_repr['file']['data'] = data.content
+            document_repr['file']['data'] = download(
+                document_repr['file']['download'])
         elif document_repr.get('original_message'):
             # The deserializer will copy the file in message back to
             # original_message and transform it back to an eml and store it
             # in message. Writing the original_message directly would require
             # manager permissions.
-            data = self.client.request.get(document_repr['original_message']['download'])
             document_repr['message'] = document_repr.pop('original_message')
-            document_repr['message']['data'] = data.content
+            document_repr['message']['data'] = download(
+                document_repr['message']['download'])
         elif document_repr.get('message'):
-            data = self.client.request.get(document_repr['message']['download'])
-            document_repr['message']['data'] = data.content
+            document_repr['message']['data'] = download(
+                document_repr['message']['download'])
 
         # We should avoid setting the id ourselves, can lead to conflicts
         document_repr = self._blacklisted_dict(document_repr, ['id', 'gever_url'])

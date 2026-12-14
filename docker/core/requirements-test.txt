@@ -24,7 +24,6 @@ pycodestyle==2.8.0
 pyflakes==2.3.1
 pyquery==1.4.0
 requests_mock==1.5.2
-requests_toolbelt==0.8.0
 scandir==1.10.0
 typing==3.10.0.0
 zc.buildout==2.13.8

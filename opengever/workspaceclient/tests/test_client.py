@@ -4,9 +4,13 @@ from opengever.workspaceclient.client import WorkspaceClient
 from opengever.workspaceclient.exceptions import WorkspaceClientFeatureNotEnabled
 from opengever.workspaceclient.exceptions import WorkspaceURLMissing
 from opengever.workspaceclient.interfaces import ILinkedDocuments
+from opengever.workspaceclient.session import FILE_TRANSFER_TIMEOUT
 from opengever.workspaceclient.tests import FunctionalWorkspaceClientTestCase
 from plone import api
+from requests import HTTPError
+from requests_toolbelt.multipart.encoder import MultipartEncoder
 from zExceptions import Unauthorized
+import requests_mock
 import transaction
 
 
@@ -92,6 +96,64 @@ class TestWorkspaceClient(FunctionalWorkspaceClientTestCase):
         with self.workspace_client_env() as client:
             url = client.lookup_url_by_uid(self.workspace.UID())
             self.assertEqual(self.workspace.absolute_url(), url)
+
+    def test_upload_document_copy_uses_file_transfer_timeout(self):
+        filepath = assets.path_to_asset('vertragsentwurf.docx')
+        with self.workspace_client_env() as client:
+            with requests_mock.Mocker(real_http=True) as mocker:
+                mocker.post(self.workspace.absolute_url() + '/@upload-document-copy',
+                            json={})
+                client.upload_document_copy(
+                    self.workspace.absolute_url(), open(filepath, 'r'),
+                    'application/octet-stream', 'vertragsentwurf.docx', {}, 'UID-1234')
+
+        self.assertEqual(FILE_TRANSFER_TIMEOUT, mocker.last_request.timeout)
+
+    def test_upload_document_copy_streams_the_file_with_a_multipart_encoder(self):
+        filepath = assets.path_to_asset('vertragsentwurf.docx')
+        with self.workspace_client_env() as client:
+            with requests_mock.Mocker(real_http=True) as mocker:
+                mocker.post(self.workspace.absolute_url() + '/@upload-document-copy',
+                            json={})
+                with open(filepath, 'rb') as file_:
+                    client.upload_document_copy(
+                        self.workspace.absolute_url(), file_,
+                        'application/octet-stream', u'd\xf6k.docx', {}, 'UID-1234')
+                    # The encoder reads the file lazily, so it must be open.
+                    body = mocker.last_request.body.read()
+
+        request = mocker.last_request
+        self.assertIsInstance(request.body, MultipartEncoder)
+        self.assertEqual(request.body.content_type,
+                         request.headers['Content-Type'])
+        with open(filepath, 'rb') as file_:
+            self.assertIn(file_.read(), body)
+        self.assertIn('filename="d\xc3\xb6k.docx"', body)
+        self.assertIn('name="gever_document_uid"\r\n\r\nUID-1234', body)
+
+    def test_download_to_tempfile(self):
+        url = self.workspace.absolute_url() + '/document-1/@@download/file'
+        with self.workspace_client_env() as client:
+            with requests_mock.Mocker(real_http=True) as mocker:
+                mocker.get(url, content='x' * 100000)
+                tmpfile = client.download_to_tempfile(url)
+
+        try:
+            self.assertEqual(0, tmpfile.tell())
+            self.assertEqual('x' * 100000, tmpfile.read())
+        finally:
+            tmpfile.close()
+
+        self.assertTrue(mocker.last_request.stream)
+        self.assertEqual(FILE_TRANSFER_TIMEOUT, mocker.last_request.timeout)
+
+    def test_download_to_tempfile_raises_on_http_error(self):
+        url = self.workspace.absolute_url() + '/document-1/@@download/file'
+        with self.workspace_client_env() as client:
+            with requests_mock.Mocker(real_http=True) as mocker:
+                mocker.get(url, status_code=404)
+                with self.assertRaises(HTTPError):
+                    client.download_to_tempfile(url)
 
     def test_upload_document_copy(self):
         with self.workspace_client_env() as client:

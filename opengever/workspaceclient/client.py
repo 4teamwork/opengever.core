@@ -1,9 +1,13 @@
+from opengever.base.namedfile import MAXCHUNKSIZE
 from opengever.workspace import DEACTIVATE_WORKSPACE_TRANSITION
 from opengever.workspaceclient import is_workspace_client_feature_available
 from opengever.workspaceclient.exceptions import WorkspaceClientFeatureNotEnabled
 from opengever.workspaceclient.exceptions import WorkspaceURLMissing
+from opengever.workspaceclient.session import FILE_TRANSFER_TIMEOUT
 from opengever.workspaceclient.session import WorkspaceSession
 from plone import api
+from requests_toolbelt.multipart.encoder import MultipartEncoder
+from tempfile import NamedTemporaryFile
 from zExceptions import Unauthorized
 import json
 import os
@@ -156,15 +160,37 @@ class WorkspaceClient(object):
         """
         url_or_path = url_or_path.strip('/')
 
+        if isinstance(filename, unicode):
+            filename = filename.encode('utf-8')
+
+        # The encoder streams the file instead of loading the whole
+        # multipart body into memory, as requests does with `files=`.
+        encoder = MultipartEncoder(fields={
+            'document_metadata': json.dumps(document_metadata),
+            'gever_document_uid': gever_document_uid,
+            'file': (filename, file_, content_type),
+        })
+
         response = self.post(
             url_or_path + '/@upload-document-copy',
-            files={'file': (filename, file_, content_type)},
-            data={
-                'document_metadata': json.dumps(document_metadata),
-                'gever_document_uid': gever_document_uid,
-            }
+            data=encoder,
+            headers={'Content-Type': encoder.content_type},
+            timeout=FILE_TRANSFER_TIMEOUT,
         )
         return response
+
+    def download_to_tempfile(self, url):
+        """Streams the file at the given url into a temporary file and
+        returns it, positioned at the beginning. The file is deleted when
+        it is closed or garbage collected.
+        """
+        response = self.request.get(url, stream=True,
+                                    timeout=FILE_TRANSFER_TIMEOUT)
+        tmpfile = NamedTemporaryFile()
+        for chunk in response.iter_content(chunk_size=MAXCHUNKSIZE):
+            tmpfile.write(chunk)
+        tmpfile.seek(0)
+        return tmpfile
 
     def trash_document(self, document_url):
         """Trashes the specified teamraum document.

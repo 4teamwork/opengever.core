@@ -11,6 +11,7 @@ SESSION_STORAGE = threading.local()
 GRANT_TYPE = "urn:ietf:params:oauth:grant-type:jwt-bearer"
 GEVER_VERSION = pkg_resources.get_distribution('opengever.core').version
 REQUEST_TIMEOUT = (5, 10)  # (ConnectionTimeout, ReadTimeout)
+FILE_TRANSFER_TIMEOUT = (5, 300)  # (ConnectionTimeout, ReadTimeout)
 
 
 class FtwTokenAuthSession(requests.Session):
@@ -36,7 +37,7 @@ class FtwTokenAuthSession(requests.Session):
 
     def request(self, method, path_or_url, *args, **kwargs):
         url = self.url_from_path_or_url(path_or_url)
-        kwargs['timeout'] = REQUEST_TIMEOUT
+        kwargs.setdefault('timeout', REQUEST_TIMEOUT)
 
         response = super(FtwTokenAuthSession, self).request(method, url,
                                                             *args, **kwargs)

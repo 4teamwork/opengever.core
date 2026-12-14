@@ -1,0 +1,1 @@
+Stream documents copied to and retrieved from linked workspaces instead of loading the whole file into memory, and use a longer timeout for these file transfers. [TI-4289]
