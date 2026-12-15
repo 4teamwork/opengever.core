@@ -10,6 +10,7 @@ from sqlalchemy import String
 from sqlalchemy import Table
 from sqlalchemy import Text
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.sql import false
 from sqlalchemy.sql import func
 import os
 
@@ -42,7 +43,8 @@ def create_table(table, mapping):
             nullable=True,
         ))
     cols.append(Column('_modified_at', DateTime, index=True, onupdate=func.now()))
-    cols.append(Column('_deleted', Boolean, index=True, default=False))
+    cols.append(Column('_deleted', Boolean, index=True, default=False,
+                       server_default=false()))
     cols.append(Column('_imported_at', DateTime, index=True, nullable=True))
     cols.append(Column('_objaddress', String, index=True, nullable=True))
     if table == 'document_versions':

@@ -120,3 +120,44 @@ class TestChunkedSync(IntegrationTestCase):
             deleted = conn.execute(table.select().where(
                 table.c._deleted == true())).fetchall()
         self.assertEqual(len(uids), len(deleted))
+
+
+class TestDeletedFlagOfNewRows(IntegrationTestCase):
+    """New rows are not flagged as deleted, also in reflected tables."""
+
+    layer = EXPORTNG_DB_INTEGRATION_TESTING
+
+    def setUp(self):
+        super(TestDeletedFlagOfNewRows, self).setUp()
+        from opengever.exportng.db import metadata
+        from opengever.exportng.sync import Syncer
+        metadata.drop_all()
+        metadata.clear()
+        Syncer().create_tables()
+        # Simulate an existing database: reflected tables carry no
+        # client side defaults.
+        metadata.clear()
+        metadata.reflect()
+        self.metadata = metadata
+        self.login(self.manager)
+
+    def test_new_rows_of_reflected_tables_are_not_deleted(self):
+        from opengever.exportng import catalog
+        from opengever.exportng.db import engine
+        table = self.metadata.tables['fileplanentries']
+        self.assertIsNone(table.c._deleted.default)
+
+        catalog.FileplanEntrySyncer().sync()
+
+        with engine.connect() as conn:
+            rows = conn.execute(table.select()).fetchall()
+        self.assertGreater(len(rows), 0)
+        self.assertEqual([False] * len(rows), [r['_deleted'] for r in rows])
+
+    def test_deleted_column_has_a_server_default(self):
+        from opengever.exportng.db import engine
+        table = self.metadata.tables['subdossiers']
+        with engine.begin() as conn:
+            conn.execute(table.insert(), [{'objexternalkey': u'x'}])
+            row = conn.execute(table.select()).fetchone()
+        self.assertIs(False, row['_deleted'])

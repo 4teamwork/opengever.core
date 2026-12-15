@@ -336,10 +336,14 @@ class CatalogSyncer(object):
 
         with engine.begin() as conn:
             if inserts:
-                conn.execute(metadata.tables[self.table].insert(), inserts)
+                conn.execute(
+                    metadata.tables[self.table].insert(),
+                    [dict(row, _deleted=False) for row in inserts])
             for tablename, rows in additional_inserts.items():
                 if rows:
-                    conn.execute(metadata.tables[tablename].insert(), rows)
+                    conn.execute(
+                        metadata.tables[tablename].insert(),
+                        [dict(row, _deleted=False) for row in rows])
 
     def update_objects(self, modified):
         processed = self.process_in_chunks(
@@ -415,7 +419,7 @@ class CatalogSyncer(object):
                         signature = row_signature(row, columns)
                         if missing[signature] > 0:
                             missing[signature] -= 1
-                            new.append(dict(row, _modified_at=now))
+                            new.append(dict(row, _modified_at=now, _deleted=False))
                     if not stale and not new:
                         continue
                     changed += 1
