@@ -3,7 +3,7 @@ from setuptools import setup
 import os
 
 
-version = '2026.6.5'
+version = '2026.6.6.dev0'
 maintainer = '4teamwork AG'
 
 
