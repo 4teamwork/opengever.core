@@ -10,6 +10,15 @@ Versions are of the form MAJOR.MINOR.PATCH. Each MINOR release (MAJOR.MINOR.0) i
 
 .. towncrier release notes start
 
+2026.5.1 (2026-12-16)
+---------------------
+
+Bug fixes:
+
+
+- Include Products.PloneHotfix20261215 in base image. [buchi] [TI-4316]
+
+
 2026.5.0 (2026-09-17)
 ---------------------
 
