@@ -185,6 +185,20 @@ class TestBackgroundTaskWorker(unittest.TestCase):
         resumed = json.loads(task.checkpoint_data)
         self.assertEqual(resumed[u'progress'], 42)
 
+    def test_run_forever_ends_sql_transaction_while_idle(self):
+        original_handler = signal.getsignal(signal.SIGINT)
+        self.addCleanup(signal.signal, signal.SIGINT, original_handler)
+        joined_resources = []
+
+        def wait(timeout):
+            joined_resources.append(len(transaction.get()._resources))
+            self.worker.request_stop()
+
+        self.worker._stop_event.wait = wait
+        self.worker.run_forever(u'unit-1')
+
+        self.assertEqual([0], joined_resources)
+
     def test_run_forever_stops_gracefully_on_sigint(self):
         task = self._make_task(task_type=u'succeeding')
         original_handler = signal.getsignal(signal.SIGINT)
