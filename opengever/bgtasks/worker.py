@@ -70,6 +70,9 @@ class BackgroundTaskWorker(object):
                 if task:
                     self.execute_task(task)
                 else:
+                    # End the read-only SQL transaction, otherwise the
+                    # connection stays "idle in transaction" while sleeping.
+                    transaction.abort()
                     self.log.debug('No pending tasks, sleeping %ds' % IDLE_SLEEP_SECONDS)
                     self._stop_event.wait(IDLE_SLEEP_SECONDS)
         finally:
