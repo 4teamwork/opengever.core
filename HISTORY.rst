@@ -10,6 +10,15 @@ Versions are of the form MAJOR.MINOR.PATCH. Each MINOR release (MAJOR.MINOR.0) i
 
 .. towncrier release notes start
 
+2026.6.6 (2026-12-23)
+---------------------
+
+Bug fixes:
+
+
+- End the SQL transaction of the background task worker while idle, so it no longer stays "idle in transaction" on the OGDS database. [GH-8280]
+
+
 2026.6.5 (2026-12-16)
 ---------------------
 
