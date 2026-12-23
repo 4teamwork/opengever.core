@@ -1,0 +1,1 @@
+End the SQL transaction of the background task worker while idle, so it no longer stays "idle in transaction" on the OGDS database.
